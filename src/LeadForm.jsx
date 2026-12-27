@@ -42,7 +42,7 @@ export default function LeadForm({
     const frameRef = useRef(null);
     const timerRef = useRef(null);
     const firstTouchRef = useRef(null);
-    const keysRef = useRef({ count: 0, gaps: 0, last: 0 });
+    const keysRef = useRef({ count: 0, gaps: 0, last: 0, held: false });
 
     useEffect(() => {
         if (prefillComment) setComment(prefillComment);
@@ -59,12 +59,18 @@ export default function LeadForm({
         if (event.isTrusted && firstTouchRef.current === null) firstTouchRef.current = Date.now();
     };
 
+    /** Удержанная клавиша тоже сыплет буквами чаще 40 мс, но держит её человек. */
+    const noteKey = (event) => {
+        noteTouch(event);
+        keysRef.current.held = event.repeat;
+    };
+
     /** Считает набор по одной букве; вставка и автозаполнение приходят целиком и сюда не попадают. */
     const noteInput = (event) => {
         noteTouch(event);
         const { inputType, data } = event.nativeEvent;
-        if (!event.isTrusted || inputType !== 'insertText' || data?.length !== 1) return;
         const keys = keysRef.current;
+        if (!event.isTrusted || keys.held || inputType !== 'insertText' || data?.length !== 1) return;
         const now = Date.now();
         if (keys.count > 0) keys.gaps += now - keys.last;
         keys.count += 1;
@@ -203,7 +209,7 @@ export default function LeadForm({
         <form
             onSubmit={submit}
             onPointerDownCapture={noteTouch}
-            onKeyDownCapture={noteTouch}
+            onKeyDownCapture={noteKey}
             onInputCapture={noteInput}
             className="flex flex-col gap-4"
         >

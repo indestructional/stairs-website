@@ -178,6 +178,20 @@ test('робот, который печатает с нечеловеческо�
     await page.close();
 });
 
+test('удержанная клавиша не превращает человека в робота', async () => {
+    const page = await open();
+    await insert(page, 'name', 'Анна');
+    await page.focus('#zayavka input[name=phone]');
+    // Повторный down без up браузер считает удержанием: event.repeat === true.
+    for (let i = 0; i < 15; i += 1) await page.keyboard.down('8');
+    await page.keyboard.up('8');
+    await pause(1600);
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
+    await page.close();
+});
+
 test('заполненное скрытое поле тоже помечает заявку', async () => {
     const page = await open();
     await page.type('#zayavka input[name=name]', 'Елена', { delay: 200 });
