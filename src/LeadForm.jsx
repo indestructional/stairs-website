@@ -6,8 +6,11 @@ import { MessengerLinks } from './components/Messengers.jsx';
 
 const METRIKA_ID = 108209687;
 
-/** Руками имя и телефон быстрее не набрать, робот заполняет форму за секунду. */
-const MIN_FILL_MS = 3000;
+/** Даже вставить два поля из буфера и нажать кнопку человек быстрее не успеет. */
+const MIN_FILL_MS = 1500;
+/** Средний промежуток между буквами: у быстрого человека около 80 мс, у робота единицы. */
+const MIN_KEY_GAP_MS = 40;
+const MIN_TYPED_KEYS = 10;
 
 /** Автозаполнение браузера: человек с ним отправляет форму быстро, и это нормально. */
 const filledByBrowser = (form) => ['name', 'phone'].some((field) => {
@@ -39,6 +42,7 @@ export default function LeadForm({
     const frameRef = useRef(null);
     const timerRef = useRef(null);
     const firstTouchRef = useRef(null);
+    const keysRef = useRef({ count: 0, gaps: 0, last: 0 });
 
     useEffect(() => {
         if (prefillComment) setComment(prefillComment);
@@ -55,8 +59,26 @@ export default function LeadForm({
         if (event.isTrusted && firstTouchRef.current === null) firstTouchRef.current = Date.now();
     };
 
+    /** Считает набор по одной букве; вставка и автозаполнение приходят целиком и сюда не попадают. */
+    const noteInput = (event) => {
+        noteTouch(event);
+        const { inputType, data } = event.nativeEvent;
+        if (!event.isTrusted || inputType !== 'insertText' || data?.length !== 1) return;
+        const keys = keysRef.current;
+        const now = Date.now();
+        if (keys.count > 0) keys.gaps += now - keys.last;
+        keys.count += 1;
+        keys.last = now;
+    };
+
+    const typedTooFast = () => {
+        const { count, gaps } = keysRef.current;
+        return count >= MIN_TYPED_KEYS && gaps / (count - 1) < MIN_KEY_GAP_MS;
+    };
+
     const looksLikeBot = (form) => Boolean(form.elements.extra_info.value)
         || firstTouchRef.current === null
+        || typedTooFast()
         || (Date.now() - firstTouchRef.current < MIN_FILL_MS && !filledByBrowser(form));
 
     const submit = (event) => {
@@ -182,7 +204,7 @@ export default function LeadForm({
             onSubmit={submit}
             onPointerDownCapture={noteTouch}
             onKeyDownCapture={noteTouch}
-            onInputCapture={noteTouch}
+            onInputCapture={noteInput}
             className="flex flex-col gap-4"
         >
             {/* Ловушка: человек поле не видит, робот заполняет всё подряд. Имя без смысла, чтобы не сработало автозаполнение браузера. */}

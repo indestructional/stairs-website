@@ -17,6 +17,7 @@ import { resolve } from 'node:path';
 
 const RAW = resolve('data/gallery.raw.json');
 const OUT = resolve('public/gallery.json');
+const NEW_WORKS = resolve('data/novye-raboty.json');
 const MARKUP = resolve('../active/materials/razmetka-rabot.json');
 
 // Работаем всегда от исходника: так скрипт можно гонять повторно.
@@ -137,6 +138,10 @@ for (const [category, list] of Object.entries(gallery)) {
         }));
     void list;
 }
+
+// Работы после разметки 16.08.2026 лежат отдельно: нумерация в разметке сквозная,
+// и новая запись в исходнике сдвинула бы номера.
+result.stairs.unshift(...JSON.parse(await readFile(NEW_WORKS, 'utf8')));
 
 await writeFile(OUT, JSON.stringify(result, null, 1), 'utf8');
 

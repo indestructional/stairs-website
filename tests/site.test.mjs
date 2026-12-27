@@ -42,6 +42,12 @@ async function open(path = '/', { width = 1440, height = 900 } = {}) {
 const goals = (page) => page.evaluate(() => (window.ym?.a ?? []).map((a) => [...a]).filter((a) => a[1] === 'reachGoal').map((a) => a[2]));
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** Вставляет текст в поле целиком, как из буфера обмена или подсказки клавиатуры. */
+const insert = async (page, field, text) => {
+    await page.focus(`#zayavka input[name=${field}]`);
+    await page.keyboard.sendCharacter(text);
+};
+
 /** Заполняет форму скриптом за мгновение, как это видно в Вебвизоре. */
 const botFill = (page, trap) => page.evaluate((trapValue) => {
     const form = document.querySelector('#zayavka form');
@@ -78,12 +84,12 @@ for (const width of [1440, 390]) {
     });
 }
 
-test('кнопка галереи называет число работ и показывает все', async () => {
+test('кнопка галереи показывает все работы', async () => {
     const page = await open();
     await page.waitForSelector('#works article');
     const total = await page.evaluate(async () => (await (await fetch('/gallery.json')).json()).stairs.length);
     const btn = await page.waitForSelector('[data-testid=more-works]');
-    assert.match(await btn.evaluate((b) => b.textContent), new RegExp(`Показать ещё ${total - 6} работ`));
+    assert.equal(await btn.evaluate((b) => b.textContent), 'Показать ещё работы');
     await btn.evaluate((b) => b.click());
     await page.waitForFunction((n) => document.querySelectorAll('#works article').length === n, {}, total);
     assert.equal(await page.$('[data-testid=more-works]'), null);
@@ -138,12 +144,37 @@ test('быстрая отправка с автозаполнением брау
             return sel === ':autofill' ? this.name === 'phone' : orig.call(this, sel);
         };
     });
-    await page.type('#zayavka input[name=name]', 'Анна');
-    await page.type('#zayavka input[name=phone]', '+79180000001');
+    await insert(page, 'name', 'Анна');
+    await insert(page, 'phone', '+79180000001');
     await page.click('#zayavka button[type=submit]');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
     assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
     assert.deepEqual(await goals(page), ['zayavka']);
+    await page.close();
+});
+
+test('вставка имени и телефона и отправка за две секунды считаются заявкой человека', async () => {
+    const page = await open();
+    await insert(page, 'name', 'Анна');
+    await pause(1000);
+    await insert(page, 'phone', '+79180000001');
+    await pause(900);
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
+    assert.deepEqual(await goals(page), ['zayavka']);
+    await page.close();
+});
+
+test('робот, который печатает с нечеловеческой скоростью и ждёт, помечается', async () => {
+    const page = await open();
+    await page.type('#zayavka input[name=name]', 'Елена');
+    await page.type('#zayavka input[name=phone]', '+79990000000');
+    await pause(4000);
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.match(page.leads[0].subject, /^Похоже на робота/);
+    assert.deepEqual(await goals(page), []);
     await page.close();
 });
 

@@ -205,7 +205,7 @@ export default function WorksGrid({ items, title, subtitle, initial = 12, id, mo
                 </div>
 
                 {visible < items.length && (
-                    <MoreWorksButton count={items.length - visible} onClick={() => setVisible(items.length)} />
+                    <MoreWorksButton onClick={() => setVisible(items.length)} />
                 )}
 
                 {moreHref && visible >= items.length && (

@@ -483,7 +483,7 @@ export default function WorksMatcher({
                 </div>
 
                 {visibleCount < list.length && (
-                    <MoreWorksButton count={list.length - visibleCount} onClick={() => setVisibleCount(list.length)} />
+                    <MoreWorksButton onClick={() => setVisibleCount(list.length)} />
                 )}
 
                 {/* Низ секции работ */}

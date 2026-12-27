@@ -1,0 +1,24 @@
+[
+ {
+  "id": "1798329600",
+  "images": [
+   "/gallery/stairs/lestniza_krr_1798329600_1.webp",
+   "/gallery/stairs/lestniza_krr_1798329600_2.webp",
+   "/gallery/stairs/lestniza_krr_1798329600_3.webp",
+   "/gallery/stairs/lestniza_krr_1798329600_4.webp",
+   "/gallery/stairs/lestniza_krr_1798329600_5.webp",
+   "/gallery/stairs/lestniza_krr_1798329600_6.webp",
+   "/gallery/stairs/lestniza_krr_1798329600_7.webp"
+  ],
+  "type": "Лестница на металлокаркасе",
+  "material": "Ясень",
+  "shown": [
+   "Лестница целиком",
+   "Ступени",
+   "Балясины",
+   "Поручень",
+   "Ограждение площадки"
+  ],
+  "note": "Монокосоур, стойки из металлических трубок, чёрный матовый цвет"
+ }
+]
