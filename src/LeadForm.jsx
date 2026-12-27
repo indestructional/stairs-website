@@ -1,14 +1,27 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Check } from 'lucide-react';
 import { PHONE, PHONE_HREF, CITY } from './content/landings.js';
+import { MESSENGERS, MESSENGER_NAMES, messengerHref } from './content/messengers.js';
+import { MessengerLinks } from './components/Messengers.jsx';
 
 const METRIKA_ID = 108209687;
-const MAX_LINK = 'https://max.ru/u/f9LHodD0cOIzDFxgFXUu4MXhGljFSdn3ksgeaCL8ogOH3AwHzQOGU1qDOfo';
+
+/** Руками имя и телефон быстрее не набрать, робот заполняет форму за секунду. */
+const MIN_FILL_MS = 3000;
+
+/** Автозаполнение браузера: человек с ним отправляет форму быстро, и это нормально. */
+const filledByBrowser = (form) => ['name', 'phone'].some((field) => {
+    try { return form.elements[field].matches(':autofill'); } catch { return false; } // старый браузер
+});
 
 /**
  * Форма заявки.
  * Отправка идёт обычной формой в скрытый iframe (единственный стабильный
  * способ без своего сервера для web3forms) + цель Яндекс.Метрики `zayavka`.
+ *
+ * Роботы: заявка, похожая на робота, всё равно уходит на почту, но с пометкой
+ * в теме и без цели Метрики. Так ошибка проверки не потеряет живого клиента,
+ * а реклама не учится на роботах.
  */
 export default function LeadForm({
     accessKey,
@@ -25,6 +38,7 @@ export default function LeadForm({
     const [nuzhno, setNuzhno] = useState(prefillType || 'Лестница на второй этаж');
     const frameRef = useRef(null);
     const timerRef = useRef(null);
+    const firstTouchRef = useRef(null);
 
     useEffect(() => {
         if (prefillComment) setComment(prefillComment);
@@ -36,6 +50,15 @@ export default function LeadForm({
 
     useEffect(() => () => clearInterval(timerRef.current), []);
 
+    /** Первое настоящее действие в форме; события из скрипта не считаются. */
+    const noteTouch = (event) => {
+        if (event.isTrusted && firstTouchRef.current === null) firstTouchRef.current = Date.now();
+    };
+
+    const looksLikeBot = (form) => Boolean(form.elements.extra_info.value)
+        || firstTouchRef.current === null
+        || (Date.now() - firstTouchRef.current < MIN_FILL_MS && !filledByBrowser(form));
+
     const submit = (event) => {
         event.preventDefault();
         if (state === 'sending') return;
@@ -45,6 +68,7 @@ export default function LeadForm({
         const phone = form.elements.phone.value.trim();
         if (!name || !phone) return;
 
+        const suspicious = looksLikeBot(form);
         setState('sending');
         setSent({ name, nuzhno, comment: comment.trim() });
 
@@ -61,7 +85,7 @@ export default function LeadForm({
             post.appendChild(input);
         };
         add('access_key', accessKey);
-        add('subject', `Заявка с сайта: ${name}`);
+        add('subject', `${suspicious ? 'Похоже на робота. ' : ''}Заявка с сайта: ${name}`);
         add('from_name', 'Сайт лестниц');
         add('name', name);
         add('phone', phone);
@@ -81,7 +105,7 @@ export default function LeadForm({
                 clearInterval(timerRef.current);
                 post.remove();
                 setState('done');
-                window.ym?.(METRIKA_ID, 'reachGoal', 'zayavka');
+                if (!suspicious) window.ym?.(METRIKA_ID, 'reachGoal', 'zayavka');
             } else if (tries > 30) {
                 clearInterval(timerRef.current);
                 post.remove();
@@ -94,9 +118,7 @@ export default function LeadForm({
         ? `Здравствуйте! Меня зовут ${sent.name}. Оставил заявку на сайте: ${sent.nuzhno}.${sent.comment ? ' ' + sent.comment : ''}`
         : 'Здравствуйте! Хочу узнать про изготовление лестницы.');
 
-    const whatsappHref = () => `https://wa.me/79892145276?text=${encodeURIComponent(messageText())}`;
-
-    const openMax = async () => {
+    const copyMessage = async () => {
         try {
             await navigator.clipboard.writeText(messageText());
             setCopied(true);
@@ -116,26 +138,21 @@ export default function LeadForm({
                     </div>
                     <h2 className="font-heading font-bold text-3xl text-white">Заявка принята</h2>
                     <p className="text-white/80 max-w-xl m-0">
-                        Перезвоним с 09:00 до 20:00 и договоримся о замере. Если удобнее переписка, напишите сразу в WhatsApp или MAX.
+                        Перезвоним с 09:00 до 20:00 и договоримся о замере. Если удобнее переписка, напишите сразу в {MESSENGER_NAMES}.
                     </p>
                     <div className="flex flex-wrap gap-3">
-                        <a
-                            href={whatsappHref()}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-magnetic min-h-[46px] px-6 rounded-full bg-accent text-white font-semibold inline-flex items-center"
-                        >
-                            Продолжить в WhatsApp
-                        </a>
-                        <a
-                            href={MAX_LINK}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={openMax}
-                            className="btn-magnetic min-h-[46px] px-6 rounded-full border border-white/30 text-white font-semibold inline-flex items-center"
-                        >
-                            Продолжить в MAX
-                        </a>
+                        {MESSENGERS.map((m, i) => (
+                            <a
+                                key={m.id}
+                                href={messengerHref(m, messageText())}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={m.takesText ? undefined : copyMessage}
+                                className={`btn-magnetic min-h-[46px] px-6 rounded-full text-white font-semibold inline-flex items-center ${i === 0 ? 'bg-accent' : 'border border-white/30'}`}
+                            >
+                                Продолжить в {m.name}
+                            </a>
+                        ))}
                         <a
                             href={`tel:${PHONE_HREF}`}
                             className="btn-magnetic min-h-[46px] px-6 rounded-full border border-white/20 text-white/85 inline-flex items-center gap-2"
@@ -161,7 +178,17 @@ export default function LeadForm({
     const labelCls = isDark ? 'text-[13px] text-white/75' : 'text-[13px] text-textMain/70';
 
     const formBody = (
-        <form onSubmit={submit} className="flex flex-col gap-4">
+        <form
+            onSubmit={submit}
+            onPointerDownCapture={noteTouch}
+            onKeyDownCapture={noteTouch}
+            onInputCapture={noteTouch}
+            className="flex flex-col gap-4"
+        >
+            {/* Ловушка: человек поле не видит, робот заполняет всё подряд. Имя без смысла, чтобы не сработало автозаполнение браузера. */}
+            <div aria-hidden="true" className="absolute w-px h-px overflow-hidden opacity-0 pointer-events-none">
+                <input name="extra_info" type="text" tabIndex={-1} autoComplete="off" />
+            </div>
             <div className="grid sm:grid-cols-2 gap-4">
                 <label className="flex flex-col gap-1.5">
                     <span className={labelCls}>Ваше имя</span>
@@ -247,7 +274,7 @@ export default function LeadForm({
                 <p className={`text-sm m-0 ${isDark ? 'text-amber' : 'text-accent'}`}>
                     Не получилось отправить. Позвоните по номеру{' '}
                     <a href={`tel:${PHONE_HREF}`} className="font-semibold underline">{PHONE}</a>{' '}
-                    или напишите в WhatsApp - так точно дойдёт.
+                    или напишите в {MESSENGER_NAMES} - так точно дойдёт.
                 </p>
             )}
 
@@ -278,30 +305,17 @@ export default function LeadForm({
                             Ежедневно с 09:00 до 20:00 · {CITY} и край
                         </div>
                         <div className="flex flex-wrap gap-2.5">
-                            <a
-                                href="https://wa.me/79892145276"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn-magnetic min-h-[44px] px-5 rounded-full border border-white/25 hover:border-amber hover:text-amber text-sm font-medium inline-flex items-center"
-                            >
-                                WhatsApp
-                            </a>
-                            <a
-                                href="https://t.me/+79892145276"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn-magnetic min-h-[44px] px-5 rounded-full border border-white/25 hover:border-amber hover:text-amber text-sm font-medium inline-flex items-center"
-                            >
-                                Telegram
-                            </a>
-                            <a
-                                href={MAX_LINK}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn-magnetic min-h-[44px] px-5 rounded-full border border-white/25 hover:border-amber hover:text-amber text-sm font-medium inline-flex items-center"
-                            >
-                                MAX
-                            </a>
+                            {MESSENGERS.map((m) => (
+                                <a
+                                    key={m.id}
+                                    href={m.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="btn-magnetic min-h-[44px] px-5 rounded-full border border-white/25 hover:border-amber hover:text-amber text-sm font-medium inline-flex items-center"
+                                >
+                                    Написать в {m.name}
+                                </a>
+                            ))}
                         </div>
                     </div>
 
@@ -322,10 +336,7 @@ export default function LeadForm({
                 <p className="text-textMain/75 mb-7 max-w-xl">
                     Перезвоним с 09:00 до 20:00 и договоримся о времени. Замер бесплатный в черте {CITY}а.
                     Если удобнее написать -{' '}
-                    <a href="https://wa.me/79892145276" target="_blank" rel="noopener noreferrer" className="text-accent font-medium underline underline-offset-4">WhatsApp</a>,{' '}
-                    <a href="https://t.me/+79892145276" target="_blank" rel="noopener noreferrer" className="text-accent font-medium underline underline-offset-4">Telegram</a>{' '}
-                    или{' '}
-                    <a href={MAX_LINK} target="_blank" rel="noopener noreferrer" className="text-accent font-medium underline underline-offset-4">MAX</a>.
+                    <MessengerLinks className="text-accent font-medium underline underline-offset-4" />.
                 </p>
                 {formBody}
             </div>

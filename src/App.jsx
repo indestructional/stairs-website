@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Phone, Send, Menu, X, ChevronDown, ChevronRight, ArrowRight, Plus } from 'lucide-react';
+import { Phone, Menu, X, ChevronDown, ChevronRight, ArrowRight, Plus } from 'lucide-react';
 import { LANDINGS, PHONE, PHONE_HREF } from './content/landings.js';
 import { LEADS_ACCESS_KEY } from './content/forms.js';
 import {
@@ -10,48 +10,14 @@ import {
     MASTER_COPY,
     HOME_STAGES,
     HOME_FAQ,
-    WA_URL,
-    TG_URL,
-    MAX_URL,
     classifyWork,
 } from './content/homepage.js';
 import SwatchStudio from './components/SwatchStudio.jsx';
 import WorksMatcher from './components/WorksMatcher.jsx';
 import MeasureFolder from './components/MeasureFolder.jsx';
 import LeadForm from './LeadForm.jsx';
-
-// ==========================================
-// SVG-ИКОНКИ МЕССЕНДЖЕРОВ (WhatsApp и MAX)
-// ==========================================
-function WhatsAppIcon({ size = 20 }) {
-    return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-        </svg>
-    );
-}
-
-function MaxIcon({ size = 20, white = true }) {
-    return (
-        <svg width={size} height={size} viewBox="0 0 1000 1000" fill="none" aria-hidden="true">
-            {!white && (
-                <defs>
-                    <linearGradient id="maxGradient" x1="117.847" x2="1000" y1="760.536" y2="500" gradientUnits="userSpaceOnUse">
-                        <stop offset="0" stopColor="#4cf" />
-                        <stop offset=".662" stopColor="#53e" />
-                        <stop offset="1" stopColor="#93d" />
-                    </linearGradient>
-                </defs>
-            )}
-            {!white && <rect width="1000" height="1000" fill="url(#maxGradient)" rx="250" />}
-            <path
-                fill={white ? 'currentColor' : '#fff'}
-                fillRule="evenodd"
-                d="M508.211 878.328c-75.007 0-109.864-10.95-170.453-54.75-38.325 49.275-159.686 87.783-164.979 21.9 0-49.456-10.95-91.248-23.36-136.873-14.782-56.21-31.572-118.807-31.572-209.508 0-216.626 177.754-379.597 388.357-379.597 210.785 0 375.947 171.001 375.947 381.604.707 207.346-166.595 376.118-373.94 377.224m3.103-571.585c-102.564-5.292-182.499 65.7-200.201 177.024-14.6 92.162 11.315 204.398 33.397 210.238 10.585 2.555 37.23-18.98 53.837-35.587a189.8 189.8 0 0 0 92.71 33.032c106.273 5.112 197.08-75.794 204.215-181.95 4.154-106.382-77.67-196.486-183.958-202.574Z"
-            />
-        </svg>
-    );
-}
+import { MessengerIcon, MessengerLinks } from './components/Messengers.jsx';
+import { MESSENGERS, MESSENGER_NAMES, MAIN_MESSENGER } from './content/messengers.js';
 
 // ==========================================
 // ПЛАВАЮЩАЯ ШАПКА "THE FLOATING ISLAND" (в оригинальной светлой палитре #FAF8F5 / #2E4036 / #CC5833)
@@ -123,36 +89,19 @@ export function Navbar() {
 
                     <div className="flex items-center gap-4 shrink-0">
                         <div className="flex items-center gap-3 pr-3 border-r border-primary/15">
-                            <a
-                                href={WA_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Написать в WhatsApp"
-                                title="WhatsApp"
-                                className="text-primary transition-all duration-300 hover:-translate-y-0.5 hover:text-[#25D366]"
-                            >
-                                <WhatsAppIcon size={19} />
-                            </a>
-                            <a
-                                href={TG_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Написать в Telegram"
-                                title="Telegram"
-                                className="text-primary transition-all duration-300 hover:-translate-y-0.5 hover:text-[#0088cc]"
-                            >
-                                <Send size={18} />
-                            </a>
-                            <a
-                                href={MAX_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Написать в MAX"
-                                title="MAX"
-                                className="text-primary transition-all duration-300 hover:-translate-y-0.5 hover:text-[#534eef]"
-                            >
-                                <MaxIcon size={19} white />
-                            </a>
+                            {MESSENGERS.map((m) => (
+                                <a
+                                    key={m.id}
+                                    href={m.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Написать в ${m.name}`}
+                                    title={m.name}
+                                    className="text-primary transition-all duration-300 hover:-translate-y-0.5 hover:text-accent"
+                                >
+                                    <MessengerIcon id={m.id} size={19} />
+                                </a>
+                            ))}
                         </div>
 
                         <a
@@ -282,16 +231,12 @@ export function MobileNav() {
                                 <Phone size={18} />
                                 <span>{PHONE}</span>
                             </a>
-                            <div className="grid grid-cols-3 gap-2">
-                                <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="min-h-[44px] rounded-full border border-primary/20 bg-surface flex items-center justify-center gap-1.5 text-sm font-medium">
-                                    <WhatsAppIcon size={16} /> WhatsApp
-                                </a>
-                                <a href={TG_URL} target="_blank" rel="noopener noreferrer" className="min-h-[44px] rounded-full border border-primary/20 bg-surface flex items-center justify-center gap-1.5 text-sm font-medium">
-                                    <Send size={15} /> Telegram
-                                </a>
-                                <a href={MAX_URL} target="_blank" rel="noopener noreferrer" className="min-h-[44px] rounded-full border border-primary/20 bg-surface flex items-center justify-center gap-1.5 text-sm font-medium">
-                                    <MaxIcon size={16} white /> MAX
-                                </a>
+                            <div className="flex gap-2">
+                                {MESSENGERS.map((m) => (
+                                    <a key={m.id} href={m.url} target="_blank" rel="noopener noreferrer" className="flex-1 min-h-[44px] rounded-full border border-primary/20 bg-surface flex items-center justify-center gap-1.5 text-sm font-medium">
+                                        <MessengerIcon id={m.id} size={16} /> {MESSENGERS.length > 1 ? m.name : `Написать в ${m.name}`}
+                                    </a>
+                                ))}
                             </div>
                         </div>
                     </nav>
@@ -308,14 +253,10 @@ export function MessengerWidget() {
     const [isOpen, setIsOpen] = useState(false);
     const [activeIndex, setActiveIndex] = useState(0);
 
-    const icons = [
-        { icon: <WhatsAppIcon size={24} />, color: '#25D366', name: 'WhatsApp', link: WA_URL },
-        { icon: <Send size={22} />, color: '#0088cc', name: 'Telegram', link: TG_URL },
-        { icon: <MaxIcon size={24} white />, color: '#534eef', name: 'MAX', link: MAX_URL },
-    ];
+    const icons = MESSENGERS.map((m) => ({ ...m, link: m.url, icon: <MessengerIcon id={m.id} size={24} /> }));
 
     useEffect(() => {
-        if (isOpen) return;
+        if (isOpen || icons.length < 2) return;
         const interval = setInterval(() => {
             setActiveIndex((prev) => (prev + 1) % icons.length);
         }, 3000);
@@ -328,6 +269,23 @@ export function MessengerWidget() {
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [isOpen]);
+
+    // Мессенджер один: кнопка сразу открывает чат, выбирать не из чего.
+    if (icons.length === 1) {
+        const [only] = icons;
+        return (
+            <a
+                href={only.link}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={`Написать в ${only.name}`}
+                className="fixed bottom-5 right-5 md:bottom-7 md:right-7 z-[85] w-14 h-14 md:w-16 md:h-16 rounded-full shadow-2xl flex items-center justify-center text-white transition-all hover:scale-105 active:scale-90"
+                style={{ backgroundColor: only.color, boxShadow: `0 10px 28px ${only.color}55` }}
+            >
+                {only.icon}
+            </a>
+        );
+    }
 
     return (
         <div className="fixed bottom-5 right-5 md:bottom-7 md:right-7 z-[85] flex flex-col items-end gap-3">
@@ -374,7 +332,7 @@ export function MessengerWidget() {
             <button
                 type="button"
                 onClick={() => setIsOpen((v) => !v)}
-                aria-label={isOpen ? 'Закрыть выбор мессенджера' : 'Написать в WhatsApp, Telegram или MAX'}
+                aria-label={isOpen ? 'Закрыть выбор мессенджера' : `Написать в ${MESSENGER_NAMES}`}
                 aria-expanded={isOpen}
                 className="w-14 h-14 md:w-16 md:h-16 rounded-full shadow-2xl flex items-center justify-center transition-all hover:scale-105 active:scale-90 relative overflow-hidden group"
                 style={{
@@ -423,33 +381,18 @@ export function Footer() {
                         </div>
                         <div className="font-mono text-xs text-white/55">Ежедневно с 09:00 до 20:00</div>
                         <div className="flex gap-3 mt-2">
-                            <a
-                                href={WA_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="WhatsApp"
-                                className="btn-magnetic w-11 h-11 rounded-full border border-white/15 flex items-center justify-center text-white/80 hover:bg-[#25D366] hover:text-white hover:border-transparent"
-                            >
-                                <WhatsAppIcon size={18} />
-                            </a>
-                            <a
-                                href={TG_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="Telegram"
-                                className="btn-magnetic w-11 h-11 rounded-full border border-white/15 flex items-center justify-center text-white/80 hover:bg-[#0088cc] hover:text-white hover:border-transparent"
-                            >
-                                <Send size={17} />
-                            </a>
-                            <a
-                                href={MAX_URL}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                aria-label="MAX"
-                                className="btn-magnetic w-11 h-11 rounded-full border border-white/15 flex items-center justify-center text-white/80 hover:bg-[#534eef] hover:text-white hover:border-transparent"
-                            >
-                                <MaxIcon size={18} white />
-                            </a>
+                            {MESSENGERS.map((m) => (
+                                <a
+                                    key={m.id}
+                                    href={m.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    aria-label={`Написать в ${m.name}`}
+                                    className="btn-magnetic w-11 h-11 rounded-full border border-white/15 flex items-center justify-center text-white/80 hover:bg-accent hover:text-white hover:border-transparent"
+                                >
+                                    <MessengerIcon id={m.id} size={18} />
+                                </a>
+                            ))}
                         </div>
                     </div>
 
@@ -608,10 +551,11 @@ export default function App() {
         }
     };
 
-    const handleCopyForMax = async (message, url) => {
-        try { await navigator.clipboard.writeText(message); } catch { /* ignore */ }
-        showToast('Текст запроса скопирован - вставьте в чат MAX');
-        window.open(url, '_blank', 'noopener,noreferrer');
+    const handleCopyMessage = async (message, name) => {
+        try {
+            await navigator.clipboard.writeText(message);
+            showToast(`Текст запроса скопирован - вставьте в чат ${name}`);
+        } catch { /* буфер недоступен - чат всё равно откроется */ }
     };
 
     const handleInjectToForm = (message) => {
@@ -705,22 +649,19 @@ export default function App() {
                                     {HERO_COPY.ctaPrimary}
                                 </a>
                                 <a
-                                    href={WA_URL}
+                                    href={MAIN_MESSENGER.url}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="btn-magnetic min-h-[48px] px-6 rounded-full border border-white/30 bg-white/10 backdrop-blur-sm hover:border-amber hover:text-amber text-white font-medium text-[15px] inline-flex items-center gap-2"
                                 >
-                                    <WhatsAppIcon size={18} />
+                                    <MessengerIcon id={MAIN_MESSENGER.id} size={18} />
                                     <span>{HERO_COPY.ctaSecondary}</span>
                                 </a>
                             </div>
 
                             <p className="hero-rise hero-d5 text-[13.5px] text-white/80 leading-relaxed m-0">
                                 В Краснодаре замер бесплатный. Удобнее переписка - просто напишите в{' '}
-                                <a href={WA_URL} target="_blank" rel="noopener noreferrer" className="text-amber underline underline-offset-4">WhatsApp</a>,{' '}
-                                <a href={TG_URL} target="_blank" rel="noopener noreferrer" className="text-amber underline underline-offset-4">Telegram</a>{' '}
-                                или{' '}
-                                <a href={MAX_URL} target="_blank" rel="noopener noreferrer" className="text-amber underline underline-offset-4">MAX</a>:
+                                <MessengerLinks className="text-amber underline underline-offset-4" />:
                                 {' '}ответим на вопросы и подскажем, с чего начать. Если уже есть фото проёма или примерные размеры, можете приложить их для ориентира по цене.
                             </p>
                         </div>
@@ -914,7 +855,7 @@ export default function App() {
                 onClearWood={() => setWoodSaved(false)}
                 onCopyFamilyLink={handleCopyFamilyLink}
                 onInjectToForm={handleInjectToForm}
-                onCopyForMax={handleCopyForMax}
+                onCopyMessage={handleCopyMessage}
                 toast={toast}
             />
         </div>

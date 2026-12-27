@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import dimensions from 'virtual:gallery-dimensions';
+import MoreWorksButton from './components/MoreWorksButton.jsx';
 
 /**
  * Сетка работ с каруселью в карточке и полноэкранным просмотром.
@@ -129,7 +131,7 @@ function Lightbox({ pub, onClose, fallback }) {
         };
     });
 
-    return (
+    return createPortal(
         <div className="fixed inset-0 z-[1000] bg-black/95 flex items-center justify-center p-4" onClick={onClose}>
             <button
                 type="button"
@@ -175,11 +177,12 @@ function Lightbox({ pub, onClose, fallback }) {
                     </>
                 )}
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }
 
-export default function WorksGrid({ items, title, subtitle, initial = 12, step = 12, id, moreHref, fallback = 'Деревянная лестница' }) {
+export default function WorksGrid({ items, title, subtitle, initial = 12, id, moreHref, fallback = 'Деревянная лестница' }) {
     const [visible, setVisible] = useState(initial);
     const [openIdx, setOpenIdx] = useState(null);
 
@@ -202,15 +205,7 @@ export default function WorksGrid({ items, title, subtitle, initial = 12, step =
                 </div>
 
                 {visible < items.length && (
-                    <div className="flex justify-center">
-                        <button
-                            type="button"
-                            onClick={() => setVisible((prev) => prev + step)}
-                            className="btn-magnetic px-10 py-4 bg-primary text-background rounded-full font-medium text-lg hover:shadow-xl hover:shadow-primary/20"
-                        >
-                            Показать ещё
-                        </button>
-                    </div>
+                    <MoreWorksButton count={items.length - visible} onClick={() => setVisible(items.length)} />
                 )}
 
                 {moreHref && visible >= items.length && (

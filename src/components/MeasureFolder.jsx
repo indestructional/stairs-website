@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import { X, Share2, FolderHeart } from 'lucide-react';
-import { WA_URL, TG_URL, MAX_URL } from '../content/homepage.js';
+import { MESSENGERS, messengerHref } from '../content/messengers.js';
 
 const WHY_TAGS = ['нравится цвет', 'нравится форма', 'нравятся перила'];
 const imgSrc = (p) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`;
@@ -18,7 +18,7 @@ export default function MeasureFolder({
     onClearWood,
     onCopyFamilyLink,
     onInjectToForm,
-    onCopyForMax,
+    onCopyMessage,
     toast,
 }) {
     const total = savedWorks.length + (woodSaved ? 1 : 0);
@@ -211,30 +211,19 @@ export default function MeasureFolder({
                                 Скопировать ссылку мужу / жене
                             </button>
 
-                            <div className="grid grid-cols-3 gap-2">
-                                <a
-                                    href={`${WA_URL}?text=${encodeURIComponent(message)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="btn-magnetic min-h-[42px] rounded-full bg-accent hover:bg-[#B44928] text-white text-[13px] font-semibold flex items-center justify-center"
-                                >
-                                    WhatsApp
-                                </a>
-                                <a
-                                    href={`${TG_URL}?text=${encodeURIComponent(message)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="btn-magnetic min-h-[42px] rounded-full bg-accent hover:bg-[#B44928] text-white text-[13px] font-semibold flex items-center justify-center"
-                                >
-                                    Telegram
-                                </a>
-                                <button
-                                    type="button"
-                                    onClick={() => onCopyForMax(message, MAX_URL)}
-                                    className="btn-magnetic min-h-[42px] rounded-full bg-accent hover:bg-[#B44928] text-white text-[13px] font-semibold flex items-center justify-center"
-                                >
-                                    MAX
-                                </button>
+                            <div className="flex gap-2">
+                                {MESSENGERS.map((m) => (
+                                    <a
+                                        key={m.id}
+                                        href={messengerHref(m, message)}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={() => { if (!m.takesText) onCopyMessage(message, m.name); }}
+                                        className="flex-1 btn-magnetic min-h-[42px] rounded-full bg-accent hover:bg-[#B44928] text-white text-[13px] font-semibold flex items-center justify-center"
+                                    >
+                                        {MESSENGERS.length > 1 ? m.name : `Отправить в ${m.name}`}
+                                    </a>
+                                ))}
                             </div>
 
                             <button

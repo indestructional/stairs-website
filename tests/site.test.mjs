@@ -1,0 +1,160 @@
+/**
+ * Проверки сайта в настоящем браузере: node --test tests/
+ * Наружу ничего не уходит: Метрика и web3forms перехватываются.
+ */
+import { describe, test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import puppeteer from 'puppeteer';
+
+let server, browser, origin;
+
+before(async () => {
+    server = await createServer({ server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
+    await server.listen();
+    origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+});
+after(async () => {
+    await browser?.close();
+    await server?.close();
+});
+
+/** Открывает страницу; отправленные заявки складываются в page.leads. */
+async function open(path = '/', { width = 1440, height = 900 } = {}) {
+    const page = await browser.newPage();
+    page.leads = [];
+    await page.setViewport({ width, height });
+    await page.setRequestInterception(true);
+    page.on('request', (req) => {
+        const url = req.url();
+        if (url.startsWith(origin) || url.startsWith('data:')) return req.continue();
+        if (url.includes('api.web3forms.com')) {
+            page.leads.push(Object.fromEntries(new URLSearchParams(req.postData() ?? '')));
+            return req.respond({ status: 302, headers: { Location: `${origin}/zayavka-prinyata.html` } });
+        }
+        return req.abort();
+    });
+    await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#zayavka form');
+    return page;
+}
+const goals = (page) => page.evaluate(() => (window.ym?.a ?? []).map((a) => [...a]).filter((a) => a[1] === 'reachGoal').map((a) => a[2]));
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Заполняет форму скриптом за мгновение, как это видно в Вебвизоре. */
+const botFill = (page, trap) => page.evaluate((trapValue) => {
+    const form = document.querySelector('#zayavka form');
+    const set = (name, value) => {
+        const el = form.elements[name];
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    set('name', 'Елена');
+    set('phone', '+79990000000');
+    if (trapValue) set('extra_info', trapValue);
+    form.requestSubmit();
+}, trap);
+
+// Каждая проверка в своей вкладке, поэтому идут одновременно.
+describe('сайт', { concurrency: 4 }, () => {
+for (const width of [1440, 390]) {
+    test(`фото работы открывается по центру экрана после прокрутки, ${width}px`, async () => {
+        const page = await open('/', { width });
+        await page.waitForSelector('#works article');
+        await page.evaluate(() => window.scrollTo({ top: 300, behavior: 'instant' }));
+        await pause(200);
+        await page.evaluate(() => document.querySelectorAll('#works article')[4].scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await page.waitForFunction(() => document.querySelector('#works').classList.contains('is-visible'));
+        await pause(900);
+        await page.evaluate(() => document.querySelectorAll('#works article')[4].querySelector('button').click());
+        await page.waitForSelector('[role=dialog][aria-modal=true]');
+        const box = await page.$eval('[role=dialog][aria-modal=true]', (el) => {
+            const r = el.getBoundingClientRect();
+            return { top: r.top, height: r.height, screen: innerHeight };
+        });
+        assert.ok(Math.abs(box.top) < 1 && Math.abs(box.height - box.screen) < 1, `окно не совпало с экраном: ${JSON.stringify(box)}`);
+        await page.close();
+    });
+}
+
+test('кнопка галереи называет число работ и показывает все', async () => {
+    const page = await open();
+    await page.waitForSelector('#works article');
+    const total = await page.evaluate(async () => (await (await fetch('/gallery.json')).json()).stairs.length);
+    const btn = await page.waitForSelector('[data-testid=more-works]');
+    assert.match(await btn.evaluate((b) => b.textContent), new RegExp(`Показать ещё ${total - 6} работ`));
+    await btn.evaluate((b) => b.click());
+    await page.waitForFunction((n) => document.querySelectorAll('#works article').length === n, {}, total);
+    assert.equal(await page.$('[data-testid=more-works]'), null);
+    await page.close();
+});
+
+test('на сайте нет WhatsApp и Telegram, MAX и телефон остались', async () => {
+    for (const path of ['/', '/ceny/']) {
+        const page = await open(path);
+        const found = await page.evaluate(() => ({
+            old: [...document.querySelectorAll('a')].filter((a) => /wa\.me|t\.me/.test(a.href)).length,
+            text: /whatsapp|telegram/i.test(document.body.innerText + [...document.querySelectorAll('[aria-label]')].map((e) => e.ariaLabel).join(' ')),
+            max: document.querySelectorAll('a[href^="https://max.ru/"]').length,
+            tel: document.querySelectorAll('a[href^="tel:"]').length,
+        }));
+        assert.equal(found.old, 0, path);
+        assert.equal(found.text, false, path);
+        assert.ok(found.max > 0 && found.tel > 0, path);
+        await page.close();
+    }
+});
+
+test('заявка человека уходит и засчитывается целью', async () => {
+    const page = await open();
+    await page.type('#zayavka input[name=name]', 'Алексей', { delay: 120 });
+    await page.type('#zayavka input[name=phone]', '+79180000000', { delay: 200 });
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.equal(page.leads.length, 1);
+    assert.equal(page.leads[0].subject, 'Заявка с сайта: Алексей');
+    assert.equal(page.leads[0].phone, '+79180000000');
+    assert.deepEqual(await goals(page), ['zayavka']);
+    await page.close();
+});
+
+test('заявка робота доходит до почты с пометкой, цель не засчитывается', async () => {
+    const page = await open();
+    await botFill(page);
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.equal(page.leads.length, 1);
+    assert.match(page.leads[0].subject, /^Похоже на робота/);
+    assert.deepEqual(await goals(page), []);
+    await page.close();
+});
+
+test('быстрая отправка с автозаполнением браузера считается заявкой человека', async () => {
+    const page = await open();
+    // Настоящее автозаполнение в тесте не вызвать, поэтому подменяется только признак :autofill.
+    await page.evaluate(() => {
+        const orig = Element.prototype.matches;
+        Element.prototype.matches = function (sel) {
+            return sel === ':autofill' ? this.name === 'phone' : orig.call(this, sel);
+        };
+    });
+    await page.type('#zayavka input[name=name]', 'Анна');
+    await page.type('#zayavka input[name=phone]', '+79180000001');
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
+    assert.deepEqual(await goals(page), ['zayavka']);
+    await page.close();
+});
+
+test('заполненное скрытое поле тоже помечает заявку', async () => {
+    const page = await open();
+    await page.type('#zayavka input[name=name]', 'Елена', { delay: 200 });
+    await page.type('#zayavka input[name=phone]', '+79990000000', { delay: 250 });
+    await botFill(page, 'https://spam.example');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.match(page.leads[0].subject, /^Похоже на робота/);
+    assert.deepEqual(await goals(page), []);
+    await page.close();
+});
+});

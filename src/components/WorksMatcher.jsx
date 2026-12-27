@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight, Bookmark, Check, Maximize2 } from 'lucide-react';
 import dimensions from 'virtual:gallery-dimensions';
+import MoreWorksButton from './MoreWorksButton.jsx';
 import {
     FEATURED_WORK_IDS,
     classifyWork,
@@ -68,7 +70,8 @@ function WorkLightbox({ work, initialIdx = 0, onClose, isSaved, onToggleSave }) 
         };
     }, [images.length, onClose]);
 
-    return (
+    // В body: внутри секции с transform у fixed отсчёт идёт от секции, и окно уезжает.
+    return createPortal(
         <div
             className="fixed inset-0 z-[120] bg-[#110D0A]/95 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
@@ -160,7 +163,8 @@ function WorkLightbox({ work, initialIdx = 0, onClose, isSaved, onToggleSave }) 
                     </button>
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }
 
@@ -478,8 +482,12 @@ export default function WorksMatcher({
                     ))}
                 </div>
 
+                {visibleCount < list.length && (
+                    <MoreWorksButton count={list.length - visibleCount} onClick={() => setVisibleCount(list.length)} />
+                )}
+
                 {/* Низ секции работ */}
-                <div className="mt-8 pt-6 border-t border-primary/15 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="mt-8 pt-6 border-t border-primary/15">
                     <div className="max-w-2xl">
                         <p className="text-sm sm:text-[15px] text-textMain/80 m-0">
                             Похожую лестницу посчитаем заново под ваш проём. Если приглянулся вариант, сохраните его в папку замера или просто напишите нам - размеры и фото на старте не обязательны.
@@ -491,16 +499,6 @@ export default function WorksMatcher({
                             Кроме лестниц делаем беседки, террасы, арки и мебель из массива (кроме кухонь и корпусной мебели с механизмами)
                         </a>
                     </div>
-
-                    {visibleCount < list.length && (
-                        <button
-                            type="button"
-                            onClick={() => setVisibleCount((c) => c + 6)}
-                            className="btn-magnetic min-h-[46px] px-7 rounded-full border border-primary/30 bg-surface hover:bg-primary hover:text-surface hover:border-primary text-primary text-sm font-semibold shrink-0"
-                        >
-                            Показать ещё работы
-                        </button>
-                    )}
                 </div>
             </div>
 
