@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Phone, Check } from 'lucide-react';
 import { PHONE, PHONE_HREF, CITY } from './content/landings.js';
+import { LEADS_URL, CONSENT_VERSION } from './content/forms.js';
 import { MESSENGERS, MESSENGER_NAMES, messengerHref } from './content/messengers.js';
 import { MessengerLinks } from './components/Messengers.jsx';
 
@@ -11,6 +12,8 @@ const MIN_FILL_MS = 1500;
 /** Средний промежуток между буквами: у быстрого человека около 80 мс, у робота единицы. */
 const MIN_KEY_GAP_MS = 40;
 const MIN_TYPED_KEYS = 10;
+/** Функция ждёт MAX и почту по очереди, на медленном интернете ответ приходит не сразу. */
+const SEND_TIMEOUT_MS = 25000;
 
 /** Автозаполнение браузера: человек с ним отправляет форму быстро, и это нормально. */
 const filledByBrowser = (form) => ['name', 'phone'].some((field) => {
@@ -19,15 +22,14 @@ const filledByBrowser = (form) => ['name', 'phone'].some((field) => {
 
 /**
  * Форма заявки.
- * Отправка идёт обычной формой в скрытый iframe (единственный стабильный
- * способ без своего сервера для web3forms) + цель Яндекс.Метрики `zayavka`.
+ * Отправка идёт в функцию Yandex Cloud (content/forms.js), после её ответа
+ * засчитывается цель Яндекс.Метрики `zayavka`.
  *
  * Роботы: заявка, похожая на робота, всё равно уходит на почту, но с пометкой
  * в теме и без цели Метрики. Так ошибка проверки не потеряет живого клиента,
  * а реклама не учится на роботах.
  */
 export default function LeadForm({
-    accessKey,
     source = 'сайт',
     variant = 'light',
     prefillComment = '',
@@ -36,12 +38,11 @@ export default function LeadForm({
     const [state, setState] = useState('idle');
     const [sent, setSent] = useState({});
     const [copied, setCopied] = useState(false);
-    const [agreed, setAgreed] = useState(true);
+    const [agreed, setAgreed] = useState(false);
     const [comment, setComment] = useState(prefillComment);
     const [nuzhno, setNuzhno] = useState(prefillType || 'Лестница на второй этаж');
-    const frameRef = useRef(null);
-    const timerRef = useRef(null);
     const firstTouchRef = useRef(null);
+    const sendingRef = useRef(false);
     const keysRef = useRef({ count: 0, gaps: 0, last: 0, held: false });
 
     useEffect(() => {
@@ -51,8 +52,6 @@ export default function LeadForm({
     useEffect(() => {
         if (prefillType) setNuzhno(prefillType);
     }, [prefillType]);
-
-    useEffect(() => () => clearInterval(timerRef.current), []);
 
     /** Первое настоящее действие в форме; события из скрипта не считаются. */
     const noteTouch = (event) => {
@@ -87,9 +86,9 @@ export default function LeadForm({
         || typedTooFast()
         || (Date.now() - firstTouchRef.current < MIN_FILL_MS && !filledByBrowser(form));
 
-    const submit = (event) => {
+    const submit = async (event) => {
         event.preventDefault();
-        if (state === 'sending') return;
+        if (sendingRef.current) return; // state обновится только после перерисовки, двойное нажатие быстрее
 
         const form = event.currentTarget;
         const name = form.elements.name.value.trim();
@@ -97,49 +96,33 @@ export default function LeadForm({
         if (!name || !phone) return;
 
         const suspicious = looksLikeBot(form);
+        sendingRef.current = true;
         setState('sending');
         setSent({ name, nuzhno, comment: comment.trim() });
 
-        const post = document.createElement('form');
-        post.action = 'https://api.web3forms.com/submit';
-        post.method = 'POST';
-        post.target = 'lead-sink';
-        post.style.display = 'none';
-        const add = (key, value) => {
-            const input = document.createElement('input');
-            input.type = 'hidden';
-            input.name = key;
-            input.value = value;
-            post.appendChild(input);
-        };
-        add('access_key', accessKey);
-        add('subject', `${suspicious ? 'Похоже на робота. ' : ''}Заявка с сайта: ${name}`);
-        add('from_name', 'Сайт лестниц');
-        add('name', name);
-        add('phone', phone);
-        add('nuzhno', nuzhno);
-        add('comment', comment.trim());
-        add('otkuda', source);
-        add('redirect', `${location.origin}/zayavka-prinyata.html`);
-        document.body.appendChild(post);
-        post.submit();
-
-        let tries = 0;
-        timerRef.current = setInterval(() => {
-            tries += 1;
-            let href = null;
-            try { href = frameRef.current?.contentWindow.location.href; } catch { /* ещё у сервиса */ }
-            if (href && href.includes('zayavka-prinyata')) {
-                clearInterval(timerRef.current);
-                post.remove();
-                setState('done');
-                if (!suspicious) window.ym?.(METRIKA_ID, 'reachGoal', 'zayavka');
-            } else if (tries > 30) {
-                clearInterval(timerRef.current);
-                post.remove();
-                setState('error');
-            }
-        }, 500);
+        try {
+            const response = await fetch(LEADS_URL, {
+                method: 'POST',
+                body: new URLSearchParams({
+                    name,
+                    phone,
+                    nuzhno,
+                    comment: comment.trim(),
+                    otkuda: source,
+                    consent: CONSENT_VERSION,
+                    robot: suspicious ? '1' : '',
+                }),
+                signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+            });
+            if (!response.ok) throw new Error(`Ответ ${response.status}`);
+        } catch {
+            setState('error');
+            return;
+        } finally {
+            sendingRef.current = false;
+        }
+        setState('done');
+        if (!suspicious) window.ym?.(METRIKA_ID, 'reachGoal', 'zayavka');
     };
 
     const messageText = () => (sent.name
@@ -226,7 +209,7 @@ export default function LeadForm({
                         required
                         autoComplete="name"
                         placeholder="Например, Алексей"
-                        className={inputCls}
+                        className={`${inputCls} ym-disable-keys`}
                     />
                 </label>
                 <label className="flex flex-col gap-1.5">
@@ -237,7 +220,7 @@ export default function LeadForm({
                         required
                         autoComplete="tel"
                         placeholder="+7 (9__) ___-__-__"
-                        className={inputCls}
+                        className={`${inputCls} ym-disable-keys`}
                     />
                 </label>
             </div>
@@ -267,12 +250,13 @@ export default function LeadForm({
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     placeholder="Например: высота от пола до пола 2,9 м, Краснодар, интересует ясень"
-                    className={`${inputCls} resize-y`}
+                    className={`${inputCls} resize-y ym-disable-keys`}
                 />
             </label>
 
             <label className={`flex items-start gap-2.5 text-[13px] ${isDark ? 'text-white/75' : 'text-textMain/70'}`}>
                 <input
+                    name="agreed"
                     type="checkbox"
                     checked={agreed}
                     onChange={(e) => setAgreed(e.target.checked)}
@@ -280,19 +264,21 @@ export default function LeadForm({
                     className="mt-1 accent-[#CC5833]"
                 />
                 <span>
-                    Согласен на обработку персональных данных в соответствии с{' '}
+                    Даю{' '}
                     <a
-                        href="/privacy/"
+                        href="/soglasie/"
+                        target="_blank"
+                        rel="noopener"
                         className={`underline underline-offset-4 ${isDark ? 'text-amber' : 'text-accent'}`}
                     >
-                        политикой конфиденциальности
+                        согласие на обработку персональных данных
                     </a>
                 </span>
             </label>
 
             <button
                 type="submit"
-                disabled={state === 'sending' || !agreed}
+                disabled={state === 'sending'}
                 className="btn-magnetic min-h-[48px] px-8 rounded-full font-semibold text-[15px] self-start disabled:opacity-50 bg-accent hover:bg-[#B44928] text-white"
             >
                 {state === 'sending' ? 'Отправляем...' : 'Записаться на замер'}
@@ -305,8 +291,6 @@ export default function LeadForm({
                     или напишите в {MESSENGER_NAMES} - так точно дойдёт.
                 </p>
             )}
-
-            <iframe ref={frameRef} name="lead-sink" title="Отправка заявки" style={{ display: 'none' }} />
         </form>
     );
 

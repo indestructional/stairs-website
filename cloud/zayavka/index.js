@@ -1,0 +1,146 @@
+/**
+ * Приём заявок с сайта: Yandex Cloud Functions, точка входа index.handler.
+ *
+ * Заявка уходит в группу MAX и копией на рабочую почту. Если один путь
+ * сломался, второй её доставит, и человек увидит «Заявка принята». Если не
+ * сработал ни один, сайт покажет телефон.
+ *
+ * Ключи только в переменных окружения функции: MAX_BOT_TOKEN, MAX_CHAT_ID,
+ * MAIL_USER, MAIL_PASSWORD (пароль приложения Яндекс Почты).
+ * Имя, телефон и комментарий в журнал функции не пишутся.
+ */
+const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const https = require('node:https');
+const tls = require('node:tls');
+
+const ORIGINS = ['https://lestniza-krr.ru', 'https://www.lestniza-krr.ru'];
+const LIMITS = { name: 100, phone: 40, nuzhno: 100, comment: 1500, otkuda: 200, consent: 40 };
+
+class BadRequest extends Error {}
+
+const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+
+function parseLead(event) {
+    const raw = event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '');
+    const params = new URLSearchParams(raw);
+    const lead = { robot: params.get('robot') === '1' };
+    for (const [key, max] of Object.entries(LIMITS)) {
+        const value = (params.get(key) ?? '').slice(0, max);
+        lead[key] = key === 'comment' ? value.trim() : oneLine(value);
+    }
+    if (!lead.name || !/\d/.test(lead.phone)) throw new BadRequest('нет имени или телефона');
+    if (!lead.consent) throw new BadRequest('нет согласия');
+    return lead;
+}
+
+function leadText(lead) {
+    return [
+        lead.robot ? 'Похоже на робота. Заявка с сайта' : 'Новая заявка с сайта',
+        '',
+        `Имя: ${lead.name}`,
+        `Телефон: ${lead.phone}`,
+        lead.nuzhno && `Нужно: ${lead.nuzhno}`,
+        lead.comment && `Комментарий: ${lead.comment}`,
+        lead.otkuda && `Страница: ${lead.otkuda}`,
+    ].filter((line, i) => line || i === 1).join('\n');
+}
+
+/**
+ * У MAX сертификат Минцифры, в Node его нет. Доверяем промежуточному центру
+ * из файла (действует до 19.07.2029) в придачу к обычным.
+ */
+let maxAgent;
+function getMaxAgent() {
+    maxAgent ??= new https.Agent({
+        ca: [...tls.rootCertificates, readFileSync(join(__dirname, 'mincifry-sub-ca.pem'), 'utf8')],
+        allowPartialTrustChain: true,
+    });
+    return maxAgent;
+}
+
+function sendMax(lead, env, { timeout = 5000 } = {}) {
+    const body = JSON.stringify({ text: leadText(lead), notify: !lead.robot });
+    return new Promise((ok, fail) => {
+        const req = https.request({
+            host: 'platform-api2.max.ru',
+            path: `/messages?chat_id=${encodeURIComponent(env.MAX_CHAT_ID)}`,
+            method: 'POST',
+            agent: getMaxAgent(),
+            signal: AbortSignal.timeout(timeout),
+            headers: {
+                Authorization: env.MAX_BOT_TOKEN,
+                'Content-Type': 'application/json; charset=utf-8',
+                'Content-Length': Buffer.byteLength(body),
+            },
+        }, (res) => {
+            res.resume();
+            res.on('error', fail);
+            res.on('end', () => (res.statusCode === 200 ? ok() : fail(new Error(`MAX ответил ${res.statusCode}`))));
+        });
+        req.on('error', fail);
+        req.end(body);
+    });
+}
+
+async function sendMail(lead, env, { maxFailed }) {
+    const nodemailer = require('nodemailer');
+    const transport = nodemailer.createTransport({
+        host: 'smtp.yandex.ru',
+        port: 465,
+        secure: true,
+        auth: { user: env.MAIL_USER, pass: env.MAIL_PASSWORD },
+        connectionTimeout: 5000,
+        greetingTimeout: 5000,
+        socketTimeout: 7000,
+    });
+    await transport.sendMail({
+        from: { name: 'Сайт лестниц', address: env.MAIL_USER },
+        to: env.MAIL_USER,
+        subject: `${lead.robot ? 'Похоже на робота. ' : ''}Заявка с сайта: ${lead.name}${maxFailed ? ' (в MAX не дошла)' : ''}`,
+        text: `${leadText(lead)}\n\nСогласие на обработку данных: редакция ${lead.consent}, отправлено ${new Date().toISOString()}`,
+    });
+}
+
+function createHandler({ max = sendMax, mail = sendMail, env = process.env, log = console.error } = {}) {
+    return async function handler(event) {
+        const headers = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+        const allowed = ORIGINS.includes(headers.origin);
+        const reply = (statusCode, data) => ({
+            statusCode,
+            headers: {
+                'Content-Type': 'application/json; charset=utf-8',
+                Vary: 'Origin',
+                ...(allowed && { 'Access-Control-Allow-Origin': headers.origin }),
+            },
+            body: JSON.stringify(data),
+        });
+
+        if (!allowed) return reply(403, { ok: false });
+        if (event.httpMethod !== 'POST') return reply(405, { ok: false });
+
+        let lead;
+        try {
+            lead = parseLead(event);
+        } catch (error) {
+            if (error instanceof BadRequest) return reply(400, { ok: false, error: error.message });
+            throw error;
+        }
+
+        const attempt = async (name, send) => {
+            try {
+                await send();
+                return true;
+            } catch (error) {
+                // Только код или короткое описание: в тексте ошибки почты бывает адресат и содержимое.
+                log(`${name}: не отправлено, ${error.code ?? error.name}${name === 'MAX' ? `, ${error.message}` : ''}`);
+                return false;
+            }
+        };
+        const maxSent = await attempt('MAX', () => max(lead, env));
+        const mailSent = await attempt('Почта', () => mail(lead, env, { maxFailed: !maxSent }));
+        return maxSent || mailSent ? reply(200, { ok: true }) : reply(502, { ok: false });
+    };
+}
+
+module.exports = { handler: createHandler(), createHandler, sendMax, leadText };

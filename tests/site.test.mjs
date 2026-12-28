@@ -1,6 +1,6 @@
 /**
  * Проверки сайта в настоящем браузере: node --test tests/
- * Наружу ничего не уходит: Метрика и web3forms перехватываются.
+ * Наружу ничего не уходит: Метрика и функция заявок перехватываются.
  */
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ after(async () => {
 });
 
 /** Открывает страницу; отправленные заявки складываются в page.leads. */
-async function open(path = '/', { width = 1440, height = 900 } = {}) {
+async function open(path = '/', { width = 1440, height = 900, agree = true } = {}) {
     const page = await browser.newPage();
     page.leads = [];
     await page.setViewport({ width, height });
@@ -29,14 +29,15 @@ async function open(path = '/', { width = 1440, height = 900 } = {}) {
     page.on('request', (req) => {
         const url = req.url();
         if (url.startsWith(origin) || url.startsWith('data:')) return req.continue();
-        if (url.includes('api.web3forms.com')) {
+        if (url.includes('functions.yandexcloud.net')) {
             page.leads.push(Object.fromEntries(new URLSearchParams(req.postData() ?? '')));
-            return req.respond({ status: 302, headers: { Location: `${origin}/zayavka-prinyata.html` } });
+            return req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: '{"ok":true}' });
         }
         return req.abort();
     });
     await page.goto(origin + path, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#zayavka form');
+    if (agree) await page.$eval('#zayavka input[name=agreed]', (el) => el.click());
     return page;
 }
 const goals = (page) => page.evaluate(() => (window.ym?.a ?? []).map((a) => [...a]).filter((a) => a[1] === 'reachGoal').map((a) => a[2]));
@@ -59,6 +60,7 @@ const botFill = (page, trap) => page.evaluate((trapValue) => {
     set('name', 'Елена');
     set('phone', '+79990000000');
     if (trapValue) set('extra_info', trapValue);
+    if (!form.elements.agreed.checked) form.elements.agreed.click();
     form.requestSubmit();
 }, trap);
 
@@ -119,10 +121,36 @@ test('заявка человека уходит и засчитывается �
     await page.click('#zayavka button[type=submit]');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
     assert.equal(page.leads.length, 1);
-    assert.equal(page.leads[0].subject, 'Заявка с сайта: Алексей');
+    assert.equal(page.leads[0].name, 'Алексей');
+    assert.equal(page.leads[0].robot, '');
     assert.equal(page.leads[0].phone, '+79180000000');
     assert.deepEqual(await goals(page), ['zayavka']);
     await page.close();
+});
+
+test('без галочки согласия заявка не уходит, с галочкой уходит с редакцией согласия', async () => {
+    const page = await open('/', { agree: false });
+    assert.equal(await page.$eval('#zayavka input[name=agreed]', (el) => el.checked), false);
+    await page.type('#zayavka input[name=name]', 'Алексей', { delay: 120 });
+    await page.type('#zayavka input[name=phone]', '+79180000000', { delay: 150 });
+    await page.click('#zayavka button[type=submit]');
+    await pause(500);
+    assert.equal(page.leads.length, 0);
+    await page.$eval('#zayavka input[name=agreed]', (el) => el.click());
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.match(page.leads[0].consent, /^\d{2}\.\d{2}\.\d{4}$/);
+    await page.close();
+});
+
+test('страница согласия открывается по ссылке у галочки и называет редакцию', async () => {
+    const page = await open('/', { agree: false });
+    assert.equal(await page.$eval('#zayavka form a[href="/soglasie/"]', (a) => a.target), '_blank');
+    await page.close();
+    const consent = await open('/soglasie/', { agree: false });
+    const text = await consent.$eval('main', (el) => el.innerText);
+    for (const word of ['MAX', 'Yandex Cloud', 'Яндекс Почта', 'Отозвать']) assert.ok(text.includes(word), word);
+    await consent.close();
 });
 
 test('заявка робота доходит до почты с пометкой, цель не засчитывается', async () => {
@@ -130,7 +158,7 @@ test('заявка робота доходит до почты с пометко
     await botFill(page);
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
     assert.equal(page.leads.length, 1);
-    assert.match(page.leads[0].subject, /^Похоже на робота/);
+    assert.equal(page.leads[0].robot, '1');
     assert.deepEqual(await goals(page), []);
     await page.close();
 });
@@ -148,7 +176,7 @@ test('быстрая отправка с автозаполнением брау
     await insert(page, 'phone', '+79180000001');
     await page.click('#zayavka button[type=submit]');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
-    assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
+    assert.equal(page.leads[0].robot, '');
     assert.deepEqual(await goals(page), ['zayavka']);
     await page.close();
 });
@@ -161,7 +189,7 @@ test('вставка имени и телефона и отправка за д�
     await pause(900);
     await page.click('#zayavka button[type=submit]');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
-    assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
+    assert.equal(page.leads[0].robot, '');
     assert.deepEqual(await goals(page), ['zayavka']);
     await page.close();
 });
@@ -173,7 +201,7 @@ test('робот, который печатает с нечеловеческо�
     await pause(4000);
     await page.click('#zayavka button[type=submit]');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
-    assert.match(page.leads[0].subject, /^Похоже на робота/);
+    assert.equal(page.leads[0].robot, '1');
     assert.deepEqual(await goals(page), []);
     await page.close();
 });
@@ -188,7 +216,7 @@ test('удержанная клавиша не превращает челове
     await pause(1600);
     await page.click('#zayavka button[type=submit]');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
-    assert.equal(page.leads[0].subject, 'Заявка с сайта: Анна');
+    assert.equal(page.leads[0].robot, '');
     await page.close();
 });
 
@@ -198,7 +226,7 @@ test('заполненное скрытое поле тоже помечает �
     await page.type('#zayavka input[name=phone]', '+79990000000', { delay: 250 });
     await botFill(page, 'https://spam.example');
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
-    assert.match(page.leads[0].subject, /^Похоже на робота/);
+    assert.equal(page.leads[0].robot, '1');
     assert.deepEqual(await goals(page), []);
     await page.close();
 });

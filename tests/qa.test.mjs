@@ -1,6 +1,6 @@
 /**
  * Независимые проверки сайта в настоящем браузере: node --test tests/qa.test.mjs
- * Наружу ничего не уходит: Метрика и web3forms перехватываются.
+ * Наружу ничего не уходит: Метрика и функции заявок перехватываются.
  */
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,10 +23,10 @@ after(async () => {
 const PHONE = '+7 (989) 214-52-76';
 
 /** Открывает страницу; отправленные заявки складываются в page.leads. */
-async function open(path = '/', { width = 1440, height = 900, fastTimer = false, web3formsMode = 'ok' } = {}) {
+async function open(path = '/', { width = 1440, height = 900, fastTimer = false, leadsMode = 'ok' } = {}) {
     const page = await browser.newPage();
     page.leads = [];
-    page.web3formsMode = web3formsMode;
+    page.leadsMode = leadsMode;
     await page.setViewport({ width, height });
     if (fastTimer) {
         await page.evaluateOnNewDocument(() => {
@@ -38,15 +38,15 @@ async function open(path = '/', { width = 1440, height = 900, fastTimer = false,
     page.on('request', (req) => {
         const url = req.url();
         if (url.startsWith(origin) || url.startsWith('data:')) return req.continue();
-        if (url.includes('api.web3forms.com')) {
+        if (url.includes('functions.yandexcloud.net')) {
             page.leads.push(Object.fromEntries(new URLSearchParams(req.postData() ?? '')));
-            if (page.web3formsMode === 'error') {
-                return req.respond({ status: 500, contentType: 'text/plain', body: 'Server Error' });
+            if (page.leadsMode === 'error') {
+                return req.respond({ status: 502, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: '{"ok":false}' });
             }
-            if (page.web3formsMode === 'abort') {
+            if (page.leadsMode === 'abort') {
                 return req.abort('timedout');
             }
-            return req.respond({ status: 302, headers: { Location: `${origin}/zayavka-prinyata.html` } });
+            return req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: '{"ok":true}' });
         }
         return req.abort();
     });
@@ -60,13 +60,14 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Заполняет имя и телефон в человеческом темпе. */
 async function fillHuman(page, name = 'Алексей', phone = '+79180000000') {
+    await page.$eval('#zayavka input[name=agreed]', (el) => el.click());
     await page.type('#zayavka input[name=name]', name, { delay: 120 });
     await page.type('#zayavka input[name=phone]', phone, { delay: 150 });
 }
 
 describe('qa', { concurrency: 1 }, () => {
-    test('ошибка ответа web3forms показывает телефон, повторная отправка проходит и засчитывает цель один раз', async () => {
-        const page = await open('/', { fastTimer: true, web3formsMode: 'error' });
+    test('ошибка ответа функции заявок показывает телефон, повторная отправка проходит и засчитывает цель один раз', async () => {
+        const page = await open('/', { fastTimer: true, leadsMode: 'error' });
         await fillHuman(page);
         await page.click('#zayavka button[type=submit]');
 
@@ -76,7 +77,7 @@ describe('qa', { concurrency: 1 }, () => {
         assert.equal(page.leads.length, 1);
         assert.deepEqual(await goals(page), []);
 
-        page.web3formsMode = 'ok';
+        page.leadsMode = 'ok';
         await page.click('#zayavka button[type=submit]');
         await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
         assert.equal(page.leads.length, 2);
@@ -84,8 +85,8 @@ describe('qa', { concurrency: 1 }, () => {
         await page.close();
     });
 
-    test('отсутствие ответа web3forms (таймаут) показывает телефон, повторная отправка проходит и засчитывает цель один раз', async () => {
-        const page = await open('/', { fastTimer: true, web3formsMode: 'abort' });
+    test('отсутствие ответа функции заявок (таймаут) показывает телефон, повторная отправка проходит и засчитывает цель один раз', async () => {
+        const page = await open('/', { fastTimer: true, leadsMode: 'abort' });
         await fillHuman(page, 'Мария', '+79180000002');
         await page.click('#zayavka button[type=submit]');
 
@@ -95,7 +96,7 @@ describe('qa', { concurrency: 1 }, () => {
         assert.equal(page.leads.length, 1);
         assert.deepEqual(await goals(page), []);
 
-        page.web3formsMode = 'ok';
+        page.leadsMode = 'ok';
         await page.click('#zayavka button[type=submit]');
         await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
         assert.equal(page.leads.length, 2);

@@ -3,8 +3,9 @@ import { Phone } from 'lucide-react';
 import { Navbar, MobileNav, Footer, MessengerWidget } from './App.jsx';
 import WorksGrid from './WorksGrid.jsx';
 import LeadForm from './LeadForm.jsx';
-import { LEADS_ACCESS_KEY } from './content/forms.js';
-import { LANDINGS, bySlug, PHONE, PHONE_HREF, CITY } from './content/landings.js';
+import { LANDINGS, bySlug, LEGAL, PHONE, PHONE_HREF, CITY } from './content/landings.js';
+
+const isLegal = (slug) => LEGAL.some((page) => page.slug === slug);
 
 const ORIGIN = 'https://lestniza-krr.ru';
 
@@ -44,7 +45,7 @@ function useSeo(page) {
                         { '@type': 'ListItem', position: 2, name: page.h1, item: url },
                     ],
                 },
-                ...(page.slug !== 'privacy' ? [{
+                ...(!isLegal(page.slug) ? [{
                     '@type': 'Service',
                     name: page.h1,
                     description: page.description,
@@ -150,7 +151,7 @@ function QuickFacts({ currentSlug, priceLabel }) {
             {currentSlug !== 'etap-zamer' && (
                 <a href="/etap-zamer/" className="text-accent font-medium link-hover">Как проходит замер</a>
             )}
-            {currentSlug !== 'etap-montazh' && currentSlug !== 'privacy' && (
+            {currentSlug !== 'etap-montazh' && !isLegal(currentSlug) && (
                 <a href="/etap-montazh/" className="text-accent font-medium link-hover">Как проходит монтаж</a>
             )}
         </div>
@@ -276,7 +277,7 @@ export default function LandingPage({ slug }) {
                     </section>
                 )}
 
-                <LeadForm accessKey={LEADS_ACCESS_KEY} source={page.h1} />
+                <LeadForm source={page.h1} />
                 <CallToAction />
                 <OtherServices currentSlug={page.slug} />
             </main>

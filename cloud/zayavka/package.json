@@ -1,0 +1,9 @@
+{
+  "name": "zayavka",
+  "private": true,
+  "type": "commonjs",
+  "main": "index.js",
+  "dependencies": {
+    "nodemailer": "^7.0.0"
+  }
+}

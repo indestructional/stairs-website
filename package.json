@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/sitemap.mjs && node scripts/prerender.mjs",
+    "build": "node scripts/check-forms.mjs && vite build && node scripts/sitemap.mjs && node scripts/prerender.mjs",
     "build:only": "vite build",
     "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",

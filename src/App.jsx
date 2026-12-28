@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Phone, Menu, X, ChevronDown, ChevronRight, ArrowRight, Plus } from 'lucide-react';
 import { LANDINGS, PHONE, PHONE_HREF } from './content/landings.js';
-import { LEADS_ACCESS_KEY } from './content/forms.js';
 import {
     HERO_PHOTO,
     HERO_COPY,
@@ -405,6 +404,7 @@ export function Footer() {
                         <a href="/etap-zamer/" className="hover:text-white transition-colors">Замер и расчёт</a>
                         <a href="/etap-montazh/" className="hover:text-white transition-colors">Монтаж лестницы</a>
                         <a href="/privacy/" className="hover:text-white transition-colors">Политика конфиденциальности</a>
+                        <a href="/soglasie/" className="hover:text-white transition-colors">Согласие на обработку данных</a>
                     </div>
                 </div>
             </div>
@@ -830,7 +830,6 @@ export default function App() {
 
                 {/* ТЁМНЫЙ ФИНАЛЬНЫЙ БЛОК: СКРУГЛЁННАЯ АРХИТЕКТУРНАЯ ПАНЕЛЬ НА СТЫКЕ СВЕТЛОГО ПОЛОТНА И ПОДВАЛА */}
                 <LeadForm
-                    accessKey={LEADS_ACCESS_KEY}
                     source="Главная"
                     variant="dark"
                     prefillComment={prefillComment}
