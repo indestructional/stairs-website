@@ -10,7 +10,7 @@ import puppeteer from 'puppeteer';
 let server, browser, origin;
 
 before(async () => {
-    server = await createServer({ server: { port: 0, host: '127.0.0.1', watch: { ignored: ['**/.tmp/**'] } }, logLevel: 'error' });
+    server = await createServer({ cacheDir: 'node_modules/.vite-qa', server: { port: 0, host: '127.0.0.1', watch: { ignored: ['**/.tmp/**'] } }, logLevel: 'error' });
     await server.listen();
     origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
