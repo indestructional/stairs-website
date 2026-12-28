@@ -3,14 +3,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
-const { createHandler, leadText } = createRequire(import.meta.url)('../cloud/zayavka/index.js');
+const { createHandler, leadText, withDeadline } = createRequire(import.meta.url)('../cloud/zayavka/index.js');
 const ORIGIN = 'https://lestniza-krr.ru';
 const FIELDS = { name: 'Алексей', phone: '+7 918 000-00-00', nuzhno: 'Перила', comment: 'Высота 2,9 м', otkuda: 'Главная', consent: '28.12.2026', robot: '' };
 
-function setup({ maxError, mailError } = {}) {
+function setup({ maxError, mailError, now } = {}) {
     const calls = { max: [], mail: [], log: [] };
     const handler = createHandler({
         env: {},
+        now,
         max: async (lead) => { calls.max.push(lead); if (maxError) throw maxError; },
         mail: async (lead, env, options) => { calls.mail.push({ lead, ...options }); if (mailError) throw mailError; },
         log: (line) => calls.log.push(line),
@@ -61,7 +62,7 @@ test('не сработало ничего: ошибка, в журнале не
 });
 
 test('без имени, телефона или согласия заявка отклоняется', async () => {
-    for (const fields of [{ name: ' ' }, { phone: 'нет' }, { consent: '' }]) {
+    for (const fields of [{ name: ' ' }, { phone: 'нет' }, { phone: '12345' }, { phone: `1 ${'а'.repeat(60)} 89180000000` }, { consent: '' }, { consent: 'да' }]) {
         const { calls, handler } = setup();
         assert.equal((await handler(post(fields))).statusCode, 400, JSON.stringify(fields));
         assert.equal(calls.max.length + calls.mail.length, 0);
@@ -84,6 +85,23 @@ test('длинные поля обрезаются, перенос строки 
 });
 
 test('текст сообщения: робот помечен, пустые строки полей пропущены', () => {
-    const text = leadText({ name: 'Анна', phone: '+7918', nuzhno: '', comment: '', otkuda: '', robot: true });
-    assert.equal(text, 'Похоже на робота. Заявка с сайта\n\nИмя: Анна\nТелефон: +7918');
+    const text = leadText({ name: 'Анна', phone: '+79180000000', nuzhno: '', comment: '', otkuda: '', robot: true });
+    assert.equal(text, 'Похоже на робота. Заявка с сайта\n\nИмя: Анна\nТелефон: +79180000000');
+});
+
+test('шестая заявка с одного адреса за десять минут отклоняется, с другого и позже проходит', async () => {
+    let time = 1_000_000;
+    const { calls, handler } = setup({ now: () => time });
+    const from = (sourceIp) => handler(post({}, { requestContext: { identity: { sourceIp } } })).then((r) => r.statusCode);
+    for (let i = 0; i < 5; i += 1) assert.equal(await from('1.1.1.1'), 200);
+    assert.equal(await from('1.1.1.1'), 429);
+    assert.equal(await from('2.2.2.2'), 200);
+    time += 10 * 60 * 1000 + 1;
+    assert.equal(await from('1.1.1.1'), 200);
+    assert.equal(calls.max.length, 7);
+});
+
+test('зависшая отправка прерывается по общему пределу времени', async () => {
+    await assert.rejects(withDeadline(new Promise(() => {}), 20), { code: 'DEADLINE' });
+    assert.equal(await withDeadline(Promise.resolve('готово'), 20), 'готово');
 });

@@ -17,6 +17,12 @@ const tls = require('node:tls');
 const ORIGINS = ['https://lestniza-krr.ru', 'https://www.lestniza-krr.ru'];
 const LIMITS = { name: 100, phone: 40, nuzhno: 100, comment: 1500, otkuda: 200, consent: 40 };
 
+/** Почта вместе с MAX (5 с) должна уложиться в ожидание сайта, 25 с. */
+const MAIL_DEADLINE_MS = 10000;
+
+/** Не больше пяти заявок с одного адреса за десять минут. Счёт живёт в памяти экземпляра функции. */
+const RATE = { count: 5, windowMs: 10 * 60 * 1000 };
+
 class BadRequest extends Error {}
 
 const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
@@ -26,11 +32,14 @@ function parseLead(event) {
     const params = new URLSearchParams(raw);
     const lead = { robot: params.get('robot') === '1' };
     for (const [key, max] of Object.entries(LIMITS)) {
-        const value = (params.get(key) ?? '').slice(0, max);
-        lead[key] = key === 'comment' ? value.trim() : oneLine(value);
+        const value = params.get(key) ?? '';
+        const clean = key === 'comment' ? value.trim() : oneLine(value);
+        // Обрезанный номер бесполезен, поэтому длинный отклоняем, остальное укорачиваем.
+        if (key === 'phone' && clean.length > max) throw new BadRequest('слишком длинный телефон');
+        lead[key] = clean.slice(0, max);
     }
-    if (!lead.name || !/\d/.test(lead.phone)) throw new BadRequest('нет имени или телефона');
-    if (!lead.consent) throw new BadRequest('нет согласия');
+    if (!lead.name || lead.phone.replace(/\D/g, '').length < 10) throw new BadRequest('нет имени или полного телефона');
+    if (!/^\d{2}\.\d{2}\.\d{4}$/.test(lead.consent)) throw new BadRequest('нет согласия');
     return lead;
 }
 
@@ -94,15 +103,45 @@ async function sendMail(lead, env, { maxFailed }) {
         greetingTimeout: 5000,
         socketTimeout: 7000,
     });
-    await transport.sendMail({
+    const sending = transport.sendMail({
         from: { name: 'Сайт лестниц', address: env.MAIL_USER },
         to: env.MAIL_USER,
         subject: `${lead.robot ? 'Похоже на робота. ' : ''}Заявка с сайта: ${lead.name}${maxFailed ? ' (в MAX не дошла)' : ''}`,
         text: `${leadText(lead)}\n\nСогласие на обработку данных: редакция ${lead.consent}, отправлено ${new Date().toISOString()}`,
     });
+    try {
+        await withDeadline(sending, MAIL_DEADLINE_MS);
+    } finally {
+        transport.close();
+    }
 }
 
-function createHandler({ max = sendMax, mail = sendMail, env = process.env, log = console.error } = {}) {
+async function withDeadline(promise, ms) {
+    let timer;
+    const late = new Promise((_, fail) => {
+        timer = setTimeout(() => fail(Object.assign(new Error('вышло время'), { code: 'DEADLINE' })), ms);
+    });
+    try {
+        return await Promise.race([promise, late]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function createLimiter({ count, windowMs }, now = Date.now) {
+    const seen = new Map();
+    return (key) => {
+        const since = now() - windowMs;
+        for (const [k, times] of seen) if (times.at(-1) <= since) seen.delete(k);
+        const times = (seen.get(key) ?? []).filter((t) => t > since);
+        if (times.length >= count) return false;
+        seen.set(key, [...times, now()]);
+        return true;
+    };
+}
+
+function createHandler({ max = sendMax, mail = sendMail, env = process.env, log = console.error, now } = {}) {
+    const allow = createLimiter(RATE, now);
     return async function handler(event) {
         const headers = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
         const allowed = ORIGINS.includes(headers.origin);
@@ -126,6 +165,8 @@ function createHandler({ max = sendMax, mail = sendMail, env = process.env, log 
             if (error instanceof BadRequest) return reply(400, { ok: false, error: error.message });
             throw error;
         }
+        const ip = event.requestContext?.identity?.sourceIp ?? headers['x-forwarded-for'] ?? '';
+        if (!allow(ip)) return reply(429, { ok: false });
 
         const attempt = async (name, send) => {
             try {
@@ -143,4 +184,4 @@ function createHandler({ max = sendMax, mail = sendMail, env = process.env, log 
     };
 }
 
-module.exports = { handler: createHandler(), createHandler, sendMax, leadText };
+module.exports = { handler: createHandler(), createHandler, sendMax, leadText, withDeadline };

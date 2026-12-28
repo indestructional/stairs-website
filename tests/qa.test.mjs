@@ -30,8 +30,8 @@ async function open(path = '/', { width = 1440, height = 900, fastTimer = false,
     await page.setViewport({ width, height });
     if (fastTimer) {
         await page.evaluateOnNewDocument(() => {
-            const origSetInterval = window.setInterval.bind(window);
-            window.setInterval = (fn, ms, ...args) => origSetInterval(fn, ms === 500 ? 10 : ms, ...args);
+            const origTimeout = AbortSignal.timeout.bind(AbortSignal);
+            AbortSignal.timeout = (ms) => origTimeout(ms === 25000 ? 700 : ms);
         });
     }
     await page.setRequestInterception(true);
@@ -44,7 +44,7 @@ async function open(path = '/', { width = 1440, height = 900, fastTimer = false,
                 return req.respond({ status: 502, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: '{"ok":false}' });
             }
             if (page.leadsMode === 'abort') {
-                return req.abort('timedout');
+                return undefined; // запрос висит, оборвать его должна сама форма
             }
             return req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: '{"ok":true}' });
         }

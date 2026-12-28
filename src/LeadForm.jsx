@@ -94,6 +94,12 @@ export default function LeadForm({
         const name = form.elements.name.value.trim();
         const phone = form.elements.phone.value.trim();
         if (!name || !phone) return;
+        if (phone.replace(/\D/g, '').length < 10) {
+            const field = form.elements.phone;
+            field.setCustomValidity('Проверьте номер: в нём должно быть не меньше 10 цифр');
+            field.reportValidity();
+            return;
+        }
 
         const suspicious = looksLikeBot(form);
         sendingRef.current = true;
@@ -114,7 +120,7 @@ export default function LeadForm({
                 }),
                 signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
             });
-            if (!response.ok) throw new Error(`Ответ ${response.status}`);
+            if (!response.ok || (await response.json()).ok !== true) throw new Error(`Ответ ${response.status}`);
         } catch {
             setState('error');
             return;
@@ -189,7 +195,10 @@ export default function LeadForm({
     const labelCls = isDark ? 'text-[13px] text-white/75' : 'text-[13px] text-textMain/70';
 
     const formBody = (
+        // Без JavaScript браузер отправит форму сам: POST в ту же функцию, чтобы имя и телефон не попали в адрес страницы.
         <form
+            method="post"
+            action={LEADS_URL}
             onSubmit={submit}
             onPointerDownCapture={noteTouch}
             onKeyDownCapture={noteKey}
@@ -200,6 +209,8 @@ export default function LeadForm({
             <div aria-hidden="true" className="absolute w-px h-px overflow-hidden opacity-0 pointer-events-none">
                 <input name="extra_info" type="text" tabIndex={-1} autoComplete="off" />
             </div>
+            <input type="hidden" name="consent" value={CONSENT_VERSION} />
+            <input type="hidden" name="otkuda" value={source} />
             <div className="grid sm:grid-cols-2 gap-4">
                 <label className="flex flex-col gap-1.5">
                     <span className={labelCls}>Ваше имя</span>
@@ -208,6 +219,7 @@ export default function LeadForm({
                         type="text"
                         required
                         autoComplete="name"
+                        maxLength={100}
                         placeholder="Например, Алексей"
                         className={`${inputCls} ym-disable-keys`}
                     />
@@ -219,6 +231,8 @@ export default function LeadForm({
                         type="tel"
                         required
                         autoComplete="tel"
+                        maxLength={40}
+                        onInput={(e) => e.target.setCustomValidity('')}
                         placeholder="+7 (9__) ___-__-__"
                         className={`${inputCls} ym-disable-keys`}
                     />
@@ -247,6 +261,7 @@ export default function LeadForm({
                 <textarea
                     name="comment"
                     rows={3}
+                    maxLength={1500}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
                     placeholder="Например: высота от пола до пола 2,9 м, Краснодар, интересует ясень"

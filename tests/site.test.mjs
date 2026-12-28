@@ -31,7 +31,7 @@ async function open(path = '/', { width = 1440, height = 900, agree = true } = {
         if (url.startsWith(origin) || url.startsWith('data:')) return req.continue();
         if (url.includes('functions.yandexcloud.net')) {
             page.leads.push(Object.fromEntries(new URLSearchParams(req.postData() ?? '')));
-            return req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: '{"ok":true}' });
+            return req.respond({ status: 200, headers: { 'Access-Control-Allow-Origin': origin }, contentType: 'application/json', body: page.badReply ? '<html></html>' : '{"ok":true}' });
         }
         return req.abort();
     });
@@ -150,7 +150,44 @@ test('страница согласия открывается по ссылке
     const consent = await open('/soglasie/', { agree: false });
     const text = await consent.$eval('main', (el) => el.innerText);
     for (const word of ['MAX', 'Yandex Cloud', 'Яндекс Почта', 'Отозвать']) assert.ok(text.includes(word), word);
+    const version = await consent.$eval('#zayavka input[name=consent]', (el) => el.value);
+    assert.ok(text.includes(`Редакция от ${version}`), version);
     await consent.close();
+});
+
+test('неполный номер не отправляется, исправленный уходит', async () => {
+    const page = await open();
+    await page.type('#zayavka input[name=name]', 'Алексей', { delay: 120 });
+    await page.type('#zayavka input[name=phone]', '+7918', { delay: 150 });
+    await page.click('#zayavka button[type=submit]');
+    await pause(300);
+    assert.equal(page.leads.length, 0);
+    assert.match(await page.$eval('#zayavka input[name=phone]', (el) => el.validationMessage), /10 цифр/);
+    await page.type('#zayavka input[name=phone]', '0000000', { delay: 120 });
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    assert.equal(page.leads[0].phone, '+79180000000');
+    await page.close();
+});
+
+test('ответ 200 без подтверждения не считается заявкой', async () => {
+    const page = await open();
+    page.badReply = true;
+    await page.type('#zayavka input[name=name]', 'Алексей', { delay: 120 });
+    await page.type('#zayavka input[name=phone]', '+79180000000', { delay: 150 });
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Не получилось отправить'));
+    assert.deepEqual(await goals(page), []);
+    await page.close();
+});
+
+test('форма без JavaScript отправляет данные в теле запроса', async () => {
+    const page = await open();
+    const form = await page.$eval('#zayavka form', (f) => ({ method: f.method, host: new URL(f.action).host, consent: f.elements.consent.value }));
+    assert.equal(form.method, 'post');
+    assert.equal(form.host, 'functions.yandexcloud.net');
+    assert.ok(form.consent);
+    await page.close();
 });
 
 test('заявка робота доходит до почты с пометкой, цель не засчитывается', async () => {
