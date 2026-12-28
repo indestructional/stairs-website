@@ -242,8 +242,8 @@ export default function LandingPage({ slug }) {
                 <div className="w-full px-6 md:px-16 pb-8">
                     <div className="max-w-5xl mx-auto flex flex-col gap-12">
                         {page.sections.map((section) => (
-                            <section key={section.h2} className="flex flex-col gap-4">
-                                <h2 className="font-heading font-bold text-2xl md:text-3xl text-primary">{section.h2}</h2>
+                            <section key={section.h2 ?? section.body[0]} className="flex flex-col gap-4">
+                                {section.h2 && <h2 className="font-heading font-bold text-2xl md:text-3xl text-primary">{section.h2}</h2>}
                                 {section.body.map((paragraph) => (
                                     <p key={paragraph} className="text-textMain/85 max-w-3xl leading-relaxed">{paragraph}</p>
                                 ))}
