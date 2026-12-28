@@ -388,16 +388,25 @@ test('на низком экране видно заголовок «Заявк�
 });
 
 test('раздел из адреса остаётся на экране, если браузер промахнулся, и не держит человека', async () => {
-    const page = await open('/#prices', { agree: false });
+    let page = await open('/#prices', { agree: false });
     await page.waitForSelector('#works article');
     const top = () => page.$eval('#prices', (el) => Math.round(el.getBoundingClientRect().top));
     // Так ведёт себя браузер: докручивает к разделу сам, по разметке до загрузки галереи.
     await page.evaluate(() => window.scrollBy({ top: 660, behavior: 'instant' }));
     await pause(300);
     assert.ok(Math.abs(await top()) < 150, `промах не исправлен: ${await top()}`);
-    await page.mouse.move(700, 450);
-    await page.mouse.wheel({ deltaY: 700 });
-    await pause(600);
+    await page.close();
+
+    // Полосу прокрутки человек тянет плавно, и нажатия на неё страница может не увидеть.
+    page = await open('/#prices', { agree: false });
+    await page.waitForSelector('#works article');
+    await page.evaluate(async () => {
+        for (let i = 0; i < 15; i += 1) {
+            window.scrollBy({ top: 40, behavior: 'instant' });
+            await new Promise((r) => requestAnimationFrame(r));
+        }
+    });
+    await pause(300);
     assert.ok(await top() < -300, `страница вернула человека назад: ${await top()}`);
     await page.close();
 });

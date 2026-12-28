@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 
 /** Столько после загрузки страница ещё может сдвинуться сама. */
 const SETTLE_MS = 3000;
+/** За один кадр человек так далеко не прокручивает. */
+const JUMP_PX = 200;
 
 /**
  * Окно поверх страницы: страница под ним не прокручивается, Escape закрывает,
@@ -63,7 +65,8 @@ export function useSwipe(onSwipe, enabled = true) {
  * Сам браузер этого не сделает: React заменяет готовую разметку, и прокрутка
  * сбрасывается, а галерея загружается позже и сдвигает всё, что ниже.
  * Иногда браузер докручивает к разделу сам уже после нас и промахивается, поэтому
- * первые секунды любую прокрутку без участия человека поправляем.
+ * первые секунды один раз поправляем резкий скачок. Плавное движение не трогаем:
+ * так человек тянет полосу прокрутки.
  * Как только человек сам тронул страницу, больше её не двигаем.
  */
 export function useHashScroll(galleryReady) {
@@ -81,16 +84,25 @@ export function useHashScroll(galleryReady) {
     useEffect(() => {
         const id = window.location.hash.slice(1);
         if (!id) return;
+        let last = 0;
         const go = () => {
             if (!touched.current) document.getElementById(id)?.scrollIntoView({ behavior: 'instant' });
+            last = window.scrollY;
+        };
+        const onScroll = () => {
+            const jumped = Math.abs(window.scrollY - last) > JUMP_PX;
+            last = window.scrollY;
+            if (!jumped) return;
+            window.removeEventListener('scroll', onScroll);
+            go();
         };
         go();
         document.fonts?.ready.then(go);
-        window.addEventListener('scroll', go, { passive: true });
-        const timer = setTimeout(() => window.removeEventListener('scroll', go), SETTLE_MS);
+        window.addEventListener('scroll', onScroll, { passive: true });
+        const timer = setTimeout(() => window.removeEventListener('scroll', onScroll), SETTLE_MS);
         return () => {
             clearTimeout(timer);
-            window.removeEventListener('scroll', go);
+            window.removeEventListener('scroll', onScroll);
         };
     }, [galleryReady]);
 }
