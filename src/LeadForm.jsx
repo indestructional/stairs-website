@@ -43,6 +43,7 @@ export default function LeadForm({
     const [nuzhno, setNuzhno] = useState(prefillType || 'Лестница на второй этаж');
     const firstTouchRef = useRef(null);
     const sendingRef = useRef(false);
+    const doneRef = useRef(null);
     const keysRef = useRef({ count: 0, gaps: 0, last: 0, held: false });
 
     useEffect(() => {
@@ -52,6 +53,13 @@ export default function LeadForm({
     useEffect(() => {
         if (prefillType) setNuzhno(prefillType);
     }, [prefillType]);
+
+    // Форма сменилась коротким сообщением, и на телефоне оно осталось выше экрана: показываем его.
+    useEffect(() => {
+        if (state !== 'done') return;
+        doneRef.current.scrollIntoView({ block: 'center', behavior: 'instant' });
+        doneRef.current.focus({ preventScroll: true });
+    }, [state]);
 
     /** Первое настоящее действие в форме; события из скрипта не считаются. */
     const noteTouch = (event) => {
@@ -149,7 +157,7 @@ export default function LeadForm({
     if (state === 'done') {
         return (
             <section id="zayavka" className={`w-full px-5 md:px-12 py-16 ${isDark ? 'bg-[#1B2620] text-[#FAF8F5]' : 'bg-background'}`}>
-                <div className="max-w-3xl mx-auto bg-primary text-[#FAF8F5] border border-white/15 rounded-[2rem] px-7 py-10 flex flex-col gap-5 items-start shadow-2xl">
+                <div ref={doneRef} tabIndex={-1} className="focus:outline-none max-w-3xl mx-auto bg-primary text-[#FAF8F5] border border-white/15 rounded-[2rem] px-7 py-10 flex flex-col gap-5 items-start shadow-2xl">
                     <div className="w-12 h-12 rounded-full bg-accent text-white flex items-center justify-center">
                         <Check size={26} />
                     </div>
@@ -188,9 +196,10 @@ export default function LeadForm({
         );
     }
 
+    // На телефоне и планшете не меньше 16 пикселей: иначе iPhone приближает страницу при касании поля.
     const inputCls = isDark
-        ? 'w-full rounded-xl border border-white/15 bg-[#23332A] text-white placeholder:text-white/45 px-4 py-3 text-[15px] transition-colors focus:outline-none focus:border-amber'
-        : 'w-full rounded-xl border border-primary/20 bg-white text-primary placeholder:text-textMain/45 px-4 py-3 text-[15px] transition-colors focus:outline-none focus:border-accent';
+        ? 'w-full rounded-xl border border-white/15 bg-[#23332A] text-white placeholder:text-white/45 px-4 py-3 text-base xl:text-[15px] transition-colors focus:outline-none focus:border-amber'
+        : 'w-full rounded-xl border border-primary/20 bg-white text-primary placeholder:text-textMain/45 px-4 py-3 text-base xl:text-[15px] transition-colors focus:outline-none focus:border-accent';
 
     const labelCls = isDark ? 'text-[13px] text-white/75' : 'text-[13px] text-textMain/70';
 
@@ -300,7 +309,7 @@ export default function LeadForm({
             </button>
 
             {state === 'error' && (
-                <p className={`text-sm m-0 ${isDark ? 'text-amber' : 'text-accent'}`}>
+                <p role="alert" className={`text-sm m-0 ${isDark ? 'text-amber' : 'text-accent'}`}>
                     Не получилось отправить. Позвоните по номеру{' '}
                     <a href={`tel:${PHONE_HREF}`} className="font-semibold underline">{PHONE}</a>{' '}
                     или напишите в {MESSENGER_NAMES} - так точно дойдёт.

@@ -3,6 +3,7 @@ import { Phone } from 'lucide-react';
 import { Navbar, MobileNav, Footer, MessengerWidget } from './App.jsx';
 import WorksGrid from './WorksGrid.jsx';
 import LeadForm from './LeadForm.jsx';
+import { useHashScroll } from './hooks.js';
 import { LANDINGS, bySlug, LEGAL, PHONE, PHONE_HREF, CITY } from './content/landings.js';
 
 const isLegal = (slug) => LEGAL.some((page) => page.slug === slug);
@@ -139,11 +140,11 @@ function QuickFacts({ currentSlug, priceLabel }) {
     return (
         <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-textMain/70 border-y border-primary/10 py-4">
             {priceLabel && <span className="font-semibold text-primary">{priceLabel}</span>}
-            {priceLabel && <span className="text-primary/20">|</span>}
+            {priceLabel && <span className="hidden sm:inline text-primary/20">|</span>}
             <span>Замер бесплатный по {CITY}у</span>
-            <span className="text-primary/20">|</span>
+            <span className="hidden sm:inline text-primary/20">|</span>
             <span>Гарантия год по договору</span>
-            <span className="text-primary/20">|</span>
+            <span className="hidden sm:inline text-primary/20">|</span>
             <span>Более 25 лет опыта</span>
             {currentSlug !== 'ceny' && (
                 <a href="/ceny/" className="text-accent font-medium link-hover">От чего зависит цена</a>
@@ -208,6 +209,7 @@ export default function LandingPage({ slug }) {
     const page = bySlug[slug];
     const works = useWorks(page?.category, page?.works);
     useSeo(page);
+    useHashScroll(works.length > 0);
 
     if (!page) return null;
 

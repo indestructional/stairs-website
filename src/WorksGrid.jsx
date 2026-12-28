@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dimensions from 'virtual:gallery-dimensions';
 import MoreWorksButton from './components/MoreWorksButton.jsx';
+import { useSwipe } from './hooks.js';
 
 /**
  * Сетка работ с каруселью в карточке и полноэкранным просмотром.
@@ -58,15 +59,13 @@ const src = (path) => `${import.meta.env.BASE_URL}${path.replace(/^\//, '')}`;
 function WorkCarousel({ pub, onOpen, fallback }) {
     const [idx, setIdx] = useState(0);
     const photo = pub.images[idx];
-    const step = (delta) => (event) => {
-        event.stopPropagation();
-        setIdx((prev) => (prev + delta + pub.images.length) % pub.images.length);
-    };
+    const move = (delta) => setIdx((prev) => (prev + delta + pub.images.length) % pub.images.length);
+    const swipe = useSwipe(move);
 
     return (
         <div
-            onClick={onOpen}
-            className="group cursor-pointer relative aspect-[3/4] bg-primary/5 rounded-2xl md:rounded-3xl overflow-hidden border border-primary/5 shadow-sm hover:shadow-md transition-all duration-500"
+            {...swipe}
+            className="group relative aspect-[3/4] bg-primary/5 rounded-2xl md:rounded-3xl overflow-hidden border border-primary/5 shadow-sm hover:shadow-md transition-all duration-500"
         >
             <img
                 src={src(photo)}
@@ -76,7 +75,13 @@ function WorkCarousel({ pub, onOpen, fallback }) {
                 decoding="async"
                 className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
             />
-            <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors pointer-events-none" />
+            <button
+                type="button"
+                data-testid="open-work"
+                aria-label={`Открыть во весь экран: ${describe(pub, fallback)}`}
+                onClick={onOpen}
+                className="absolute inset-0 w-full h-full cursor-pointer bg-black/0 group-hover:bg-black/10 transition-colors"
+            />
 
             {pub.images.length > 1 && (
                 <>
@@ -85,24 +90,24 @@ function WorkCarousel({ pub, onOpen, fallback }) {
                     </div>
 
                     <div className="absolute inset-x-0 bottom-4 flex justify-center gap-1.5 z-10 pointer-events-none">
-                        {pub.images.map((_, i) => (
-                            <div key={i} className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${i === idx ? 'bg-white scale-125' : 'bg-white/40 shadow-sm'}`} />
+                        {pub.images.slice(0, 7).map((_, i) => (
+                            <div key={i} className={`w-1.5 h-1.5 rounded-full transition-all duration-300 ${i === Math.min(idx, 6) ? 'bg-white scale-125' : 'bg-white/40 shadow-sm'}`} />
                         ))}
                     </div>
 
                     <button
                         type="button"
                         aria-label="Предыдущее фото"
-                        onClick={step(-1)}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/10 backdrop-blur-md text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center hover:bg-white/20"
+                        onClick={() => move(-1)}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/10 backdrop-blur-md text-white hidden [@media(hover:hover)]:flex opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity items-center justify-center hover:bg-white/20"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="15 18 9 12 15 6" /></svg>
                     </button>
                     <button
                         type="button"
                         aria-label="Следующее фото"
-                        onClick={step(1)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/10 backdrop-blur-md text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center hover:bg-white/20"
+                        onClick={() => move(1)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-white/10 backdrop-blur-md text-white hidden [@media(hover:hover)]:flex opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity items-center justify-center hover:bg-white/20"
                     >
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6" /></svg>
                     </button>
@@ -116,6 +121,8 @@ function Lightbox({ pub, onClose, fallback }) {
     const [idx, setIdx] = useState(0);
     const photo = pub.images[idx];
     const move = (delta) => setIdx((prev) => (prev + delta + pub.images.length) % pub.images.length);
+
+    const swipe = useSwipe(move);
 
     useEffect(() => {
         const onKey = (event) => {
@@ -132,7 +139,14 @@ function Lightbox({ pub, onClose, fallback }) {
     });
 
     return createPortal(
-        <div className="fixed inset-0 z-[1000] bg-black/95 flex items-center justify-center p-4" onClick={onClose}>
+        <div
+            className="fixed inset-0 z-[1000] bg-black/95 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={describe(pub, fallback)}
+            onClick={onClose}
+            {...swipe}
+        >
             <button
                 type="button"
                 aria-label="Закрыть"

@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight, Bookmark, Check, Maximize2 } from 'lucide-react';
+import { useSwipe } from '../hooks.js';
 import dimensions from 'virtual:gallery-dimensions';
 import MoreWorksButton from './MoreWorksButton.jsx';
 import {
@@ -54,6 +55,7 @@ const imgSrc = (p) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`;
 function WorkLightbox({ work, initialIdx = 0, onClose, isSaved, onToggleSave }) {
     const [idx, setIdx] = useState(initialIdx);
     const images = work.images || [];
+    const swipe = useSwipe((delta) => setIdx((p) => (p + delta + images.length) % images.length));
     const photo = images[idx] || images[0];
 
     useEffect(() => {
@@ -98,7 +100,7 @@ function WorkLightbox({ work, initialIdx = 0, onClose, isSaved, onToggleSave }) 
                     </button>
                 </div>
 
-                <div className="relative bg-black rounded-2xl flex items-center justify-center max-h-[68vh] overflow-hidden">
+                <div {...swipe} className="relative bg-black rounded-2xl flex items-center justify-center max-h-[68vh] overflow-hidden">
                     {photo && (
                         <img
                             src={imgSrc(photo)}
@@ -171,7 +173,6 @@ function WorkLightbox({ work, initialIdx = 0, onClose, isSaved, onToggleSave }) 
 function WorkCard({ work, isSaved, onOpen, onToggleSave }) {
     const images = work.images || [];
     const [photoIdx, setPhotoIdx] = useState(0);
-    const touchStartX = useRef(null);
     const currentImg = images[photoIdx] || images[0];
     const hasMany = images.length > 1;
 
@@ -180,27 +181,13 @@ function WorkCard({ work, isSaved, onOpen, onToggleSave }) {
         setPhotoIdx((prev) => (prev + delta + images.length) % images.length);
     };
 
-    const onTouchStart = (e) => {
-        if (!hasMany) return;
-        touchStartX.current = e.touches[0]?.clientX ?? null;
-    };
-
-    const onTouchEnd = (e) => {
-        if (!hasMany || touchStartX.current === null) return;
-        const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
-        const diff = endX - touchStartX.current;
-        touchStartX.current = null;
-        if (Math.abs(diff) > 36) {
-            setPhotoIdx((prev) => (prev + (diff < 0 ? 1 : -1) + images.length) % images.length);
-        }
-    };
+    const swipe = useSwipe((delta) => setPhotoIdx((prev) => (prev + delta + images.length) % images.length));
 
     return (
         <article className="card-lift bg-surface border border-primary/15 hover:border-accent/40 rounded-3xl flex flex-col overflow-hidden">
             <div
                 className="group relative aspect-[4/3] w-full overflow-hidden bg-[#E7DED0]"
-                onTouchStart={onTouchStart}
-                onTouchEnd={onTouchEnd}
+                {...swipe}
             >
                 <button
                     type="button"

@@ -5,18 +5,18 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import puppeteer from 'puppeteer';
+import { browserPool } from './helpers/browsers.mjs';
 
-let server, browser, origin;
+let server, browsers, origin;
 
 before(async () => {
     server = await createServer({ cacheDir: 'node_modules/.vite-qa', server: { port: 0, host: '127.0.0.1', watch: { ignored: ['**/.tmp/**'] } }, logLevel: 'error' });
     await server.listen();
     origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+    browsers = await browserPool(1);
 });
 after(async () => {
-    await browser?.close();
+    await browsers?.close();
     await server?.close();
 });
 
@@ -24,7 +24,7 @@ const PHONE = '+7 (989) 214-52-76';
 
 /** Открывает страницу; отправленные заявки складываются в page.leads. */
 async function open(path = '/', { width = 1440, height = 900, fastTimer = false, leadsMode = 'ok' } = {}) {
-    const page = await browser.newPage();
+    const page = await browsers.newPage();
     page.leads = [];
     page.leadsMode = leadsMode;
     await page.setViewport({ width, height });

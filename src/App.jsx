@@ -15,6 +15,7 @@ import SwatchStudio from './components/SwatchStudio.jsx';
 import WorksMatcher from './components/WorksMatcher.jsx';
 import MeasureFolder from './components/MeasureFolder.jsx';
 import LeadForm from './LeadForm.jsx';
+import { useHashScroll } from './hooks.js';
 import { MessengerIcon, MessengerLinks } from './components/Messengers.jsx';
 import { MESSENGERS, MESSENGER_NAMES, MAIN_MESSENGER } from './content/messengers.js';
 
@@ -23,6 +24,7 @@ import { MESSENGERS, MESSENGER_NAMES, MAIN_MESSENGER } from './content/messenger
 // ==========================================
 export function Navbar() {
     const [scrolled, setScrolled] = useState(false);
+    const [menuOpen, setMenuOpen] = useState(false);
 
     useEffect(() => {
         const onScroll = () => setScrolled(window.scrollY > 24);
@@ -96,7 +98,7 @@ export function Navbar() {
                                     rel="noopener noreferrer"
                                     aria-label={`Написать в ${m.name}`}
                                     title={m.name}
-                                    className="text-primary transition-all duration-300 hover:-translate-y-0.5 hover:text-accent"
+                                    className="p-3 -m-3 text-primary transition-all duration-300 hover:-translate-y-0.5 hover:text-accent"
                                 >
                                     <MessengerIcon id={m.id} size={19} />
                                 </a>
@@ -110,14 +112,114 @@ export function Navbar() {
                             {PHONE}
                         </a>
                         <a
-                            href="/#zayavka"
+                            href="#zayavka"
                             className="btn-magnetic min-h-[40px] px-5 rounded-full text-[13.5px] font-semibold inline-flex items-center whitespace-nowrap bg-primary hover:bg-accent text-background"
                         >
                             Записаться на замер
                         </a>
+                        <button
+                            type="button"
+                            onClick={() => setMenuOpen(true)}
+                            aria-label="Открыть меню"
+                            aria-expanded={menuOpen}
+                            className="xl:hidden w-11 h-11 rounded-full border border-primary/20 flex items-center justify-center hover:border-accent hover:text-accent transition-colors"
+                        >
+                            <Menu size={19} />
+                        </button>
                     </div>
                 </div>
             </header>
+
+            {/* Вне шапки: внутри неё размытие фона сделало бы меню размером с шапку. */}
+            {menuOpen && <MenuDrawer onClose={() => setMenuOpen(false)} />}
+        </div>
+    );
+}
+
+// ==========================================
+// ВЫДВИЖНОЕ МЕНЮ (телефон, планшет, небольшой ноутбук)
+// ==========================================
+function MenuDrawer({ onClose }) {
+    useEffect(() => {
+        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+        document.body.style.overflow = 'hidden';
+        window.addEventListener('keydown', onKey);
+        return () => {
+            document.body.style.overflow = '';
+            window.removeEventListener('keydown', onKey);
+        };
+    }, [onClose]);
+
+    return (
+        <div className="fixed inset-0 z-[115] bg-background text-primary overflow-y-auto" role="dialog" aria-modal="true" aria-label="Меню">
+            <div className="h-16 flex items-center justify-between px-4 border-b border-primary/15">
+                <span className="font-heading font-semibold text-xl">Меню</span>
+                <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Закрыть меню"
+                    className="w-11 h-11 rounded-full border border-primary/25 flex items-center justify-center"
+                >
+                    <X size={20} />
+                </button>
+            </div>
+
+            <nav className="px-5 py-5 flex flex-col gap-6 pb-20">
+                <div className="flex flex-col divide-y divide-primary/10">
+                    {[
+                        { href: '/#prices', label: 'Цены и выкрасы' },
+                        { href: '/#works', label: 'Примеры работ' },
+                        { href: '/#master', label: 'Мастер Константин' },
+                        { href: '/#stages', label: 'Этапы работы' },
+                        { href: '/#faq', label: 'Частые вопросы' },
+                        { href: '#zayavka', label: 'Записаться на замер' },
+                    ].map((s) => (
+                        <a
+                            key={s.href}
+                            href={s.href}
+                            onClick={onClose}
+                            className="py-3 font-medium text-base text-primary"
+                        >
+                            {s.label}
+                        </a>
+                    ))}
+                </div>
+
+                <div>
+                    <div className="font-mono text-[11px] uppercase tracking-widest text-textMain/55 mb-2">
+                        Породы и услуги
+                    </div>
+                    <div className="flex flex-col divide-y divide-primary/10">
+                        {LANDINGS.map((page) => (
+                            <a
+                                key={page.slug}
+                                href={`/${page.slug}/`}
+                                onClick={onClose}
+                                className="py-2.5 text-sm text-textMain/85"
+                            >
+                                {page.h1}
+                            </a>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                    <a
+                        href={`tel:${PHONE_HREF}`}
+                        className="min-h-[46px] rounded-full bg-accent text-white font-semibold flex items-center justify-center gap-2"
+                    >
+                        <Phone size={18} />
+                        <span>{PHONE}</span>
+                    </a>
+                    <div className="flex gap-2">
+                        {MESSENGERS.map((m) => (
+                            <a key={m.id} href={m.url} target="_blank" rel="noopener noreferrer" className="flex-1 min-h-[44px] rounded-full border border-primary/20 bg-surface flex items-center justify-center gap-1.5 text-sm font-medium">
+                                <MessengerIcon id={m.id} size={16} /> {MESSENGERS.length > 1 ? m.name : `Написать в ${m.name}`}
+                            </a>
+                        ))}
+                    </div>
+                </div>
+            </nav>
         </div>
     );
 }
@@ -127,17 +229,6 @@ export function Navbar() {
 // ==========================================
 export function MobileNav() {
     const [open, setOpen] = useState(false);
-
-    useEffect(() => {
-        if (!open) return;
-        const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-        document.body.style.overflow = 'hidden';
-        window.addEventListener('keydown', onKey);
-        return () => {
-            document.body.style.overflow = '';
-            window.removeEventListener('keydown', onKey);
-        };
-    }, [open]);
 
     return (
         <div className="md:hidden">
@@ -169,78 +260,7 @@ export function MobileNav() {
                 </div>
             </div>
 
-            {open && (
-                <div className="fixed inset-0 z-[115] bg-background text-primary overflow-y-auto" role="dialog" aria-modal="true" aria-label="Меню">
-                    <div className="h-16 flex items-center justify-between px-4 border-b border-primary/15">
-                        <span className="font-heading font-semibold text-xl">Меню</span>
-                        <button
-                            type="button"
-                            onClick={() => setOpen(false)}
-                            aria-label="Закрыть меню"
-                            className="w-11 h-11 rounded-full border border-primary/25 flex items-center justify-center"
-                        >
-                            <X size={20} />
-                        </button>
-                    </div>
-
-                    <nav className="px-5 py-5 flex flex-col gap-6 pb-20">
-                        <div className="flex flex-col divide-y divide-primary/10">
-                            {[
-                                { href: '/#prices', label: 'Цены и выкрасы' },
-                                { href: '/#works', label: 'Примеры работ' },
-                                { href: '/#master', label: 'Мастер Константин' },
-                                { href: '/#stages', label: 'Этапы работы' },
-                                { href: '/#faq', label: 'Частые вопросы' },
-                                { href: '/#zayavka', label: 'Записаться на замер' },
-                            ].map((s) => (
-                                <a
-                                    key={s.href}
-                                    href={s.href}
-                                    onClick={() => setOpen(false)}
-                                    className="py-3 font-medium text-base text-primary"
-                                >
-                                    {s.label}
-                                </a>
-                            ))}
-                        </div>
-
-                        <div>
-                            <div className="font-mono text-[11px] uppercase tracking-widest text-textMain/55 mb-2">
-                                Породы и услуги
-                            </div>
-                            <div className="flex flex-col divide-y divide-primary/10">
-                                {LANDINGS.map((page) => (
-                                    <a
-                                        key={page.slug}
-                                        href={`/${page.slug}/`}
-                                        onClick={() => setOpen(false)}
-                                        className="py-2.5 text-sm text-textMain/85"
-                                    >
-                                        {page.h1}
-                                    </a>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="flex flex-col gap-2.5">
-                            <a
-                                href={`tel:${PHONE_HREF}`}
-                                className="min-h-[46px] rounded-full bg-accent text-white font-semibold flex items-center justify-center gap-2"
-                            >
-                                <Phone size={18} />
-                                <span>{PHONE}</span>
-                            </a>
-                            <div className="flex gap-2">
-                                {MESSENGERS.map((m) => (
-                                    <a key={m.id} href={m.url} target="_blank" rel="noopener noreferrer" className="flex-1 min-h-[44px] rounded-full border border-primary/20 bg-surface flex items-center justify-center gap-1.5 text-sm font-medium">
-                                        <MessengerIcon id={m.id} size={16} /> {MESSENGERS.length > 1 ? m.name : `Написать в ${m.name}`}
-                                    </a>
-                                ))}
-                            </div>
-                        </div>
-                    </nav>
-                </div>
-            )}
+            {open && <MenuDrawer onClose={() => setOpen(false)} />}
         </div>
     );
 }
@@ -429,6 +449,8 @@ export default function App() {
     const [toast, setToast] = useState('');
     const [prefillComment, setPrefillComment] = useState('');
     const [prefillType, setPrefillType] = useState('');
+
+    useHashScroll(galleryStairs.length > 0);
 
     const showToast = (msg) => {
         setToast(msg);

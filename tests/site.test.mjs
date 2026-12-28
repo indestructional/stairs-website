@@ -5,24 +5,24 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
-import puppeteer from 'puppeteer';
+import { browserPool } from './helpers/browsers.mjs';
 
-let server, browser, origin;
+let server, browsers, origin;
 
 before(async () => {
     server = await createServer({ cacheDir: 'node_modules/.vite-site', server: { port: 0, host: '127.0.0.1' }, logLevel: 'error' });
     await server.listen();
     origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-    browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
+    browsers = await browserPool(4);
 });
 after(async () => {
-    await browser?.close();
+    await browsers?.close();
     await server?.close();
 });
 
 /** Открывает страницу; отправленные заявки складываются в page.leads. */
 async function open(path = '/', { width = 1440, height = 900, agree = true } = {}) {
-    const page = await browser.newPage();
+    const page = await browsers.newPage();
     page.leads = [];
     await page.setViewport({ width, height });
     await page.setRequestInterception(true);
@@ -127,6 +127,76 @@ test('заявка человека уходит и засчитывается �
     assert.deepEqual(await goals(page), ['zayavka']);
     await page.close();
 });
+
+for (const [path, width, height] of [['/', 390, 844], ['/ceny/', 360, 740], ['/', 1440, 900]]) {
+    test(`после отправки человек видит «Заявка принята», не прокручивая: ${path} ${width}px`, async () => {
+        const page = await open(path, { width, height });
+        await insert(page, 'name', 'Алексей');
+        await insert(page, 'phone', '+79180000000');
+        await page.$eval('#zayavka button[type=submit]', (b) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); b.click(); });
+        await page.waitForFunction(() => document.querySelector('#zayavka')?.innerText.includes('Заявка принята'));
+        await pause(300);
+        const box = await page.$eval('#zayavka h2', (el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom, screen: innerHeight }));
+        assert.ok(box.top > 80 && box.bottom < box.screen, `сообщение вне экрана: ${JSON.stringify(box)}`);
+        await page.close();
+    });
+}
+
+for (const [hash, width] of [['faq', 390], ['works', 1440], ['zayavka', 390]]) {
+    test(`адрес с #${hash} открывает главную на этом разделе, ${width}px`, async () => {
+        const page = await open(`/#${hash}`, { width, agree: false });
+        await page.waitForSelector('#works article');
+        await pause(800);
+        const top = await page.$eval(`#${hash}`, (el) => el.getBoundingClientRect().top);
+        assert.ok(top > -5 && top < 200, `раздел на ${Math.round(top)} от верха экрана`);
+        await page.close();
+    });
+}
+
+test('«Записаться на замер» в шапке и меню ведёт к форме той же страницы', async () => {
+    for (const width of [390, 1440]) {
+        const page = await open('/ceny/', { width, agree: false });
+        if (width < 768) await page.$eval('button[aria-label="Открыть меню"]', (b) => b.click());
+        const href = await page.evaluate(() => [...document.querySelectorAll('header a, [role=dialog] a')].find((a) => a.innerText.trim() === 'Записаться на замер').getAttribute('href'));
+        assert.equal(href, '#zayavka', `${width}px`);
+        await page.close();
+    }
+});
+
+test('меню доступно на планшете и небольшом ноутбуке', async () => {
+    for (const width of [390, 768, 1024, 1200]) {
+        const page = await open('/', { width, agree: false });
+        const button = await page.evaluateHandle(() => [...document.querySelectorAll('button[aria-label="Открыть меню"]')].find((b) => b.checkVisibility()));
+        assert.ok(button.asElement(), `нет кнопки меню, ${width}px`);
+        await button.evaluate((b) => b.click());
+        const box = await page.$eval('[role=dialog][aria-label="Меню"]', (el) => ({ top: el.getBoundingClientRect().top, height: el.getBoundingClientRect().height, screen: innerHeight }));
+        assert.ok(Math.abs(box.top) < 1 && Math.abs(box.height - box.screen) < 1, `меню мимо экрана, ${width}px: ${JSON.stringify(box)}`);
+        await page.close();
+    }
+});
+
+for (const path of ['/', '/lestnicy-iz-duba/']) {
+    test(`в открытом фото можно листать пальцем: ${path}`, async () => {
+        const page = await open(path, { width: 390, height: 844, agree: false });
+        const opener = await page.waitForSelector('#works article button, [data-testid=open-work]');
+        await opener.evaluate((b) => { b.scrollIntoView({ block: 'center', behavior: 'instant' }); b.click(); });
+        await page.waitForSelector('[role=dialog][aria-modal=true] img');
+        const photo = () => page.$eval('[role=dialog][aria-modal=true] img', (img) => img.src);
+        const swipe = (dx, dy) => page.$eval('[role=dialog][aria-modal=true] img', (img, x, y) => {
+            const touch = (cx, cy) => new Touch({ identifier: 1, target: img, clientX: cx, clientY: cy });
+            img.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [touch(200, 300)] }));
+            img.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [touch(200 + x, 300 + y)] }));
+        }, dx, dy);
+        const first = await photo();
+        await swipe(-120, 10);
+        await page.waitForFunction((src) => document.querySelector('[role=dialog][aria-modal=true] img').src !== src, { timeout: 3000 }, first);
+        await swipe(120, 10);
+        assert.equal(await photo(), first);
+        await swipe(-50, 200);
+        assert.equal(await photo(), first, 'движение вверх-вниз не должно листать');
+        await page.close();
+    });
+}
 
 test('без галочки согласия заявка не уходит, с галочкой уходит с редакцией согласия', async () => {
     const page = await open('/', { agree: false });
