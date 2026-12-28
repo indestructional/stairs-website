@@ -15,10 +15,10 @@ const https = require('node:https');
 const tls = require('node:tls');
 
 const ORIGINS = ['https://lestniza-krr.ru', 'https://www.lestniza-krr.ru'];
-const LIMITS = { name: 100, phone: 40, nuzhno: 100, comment: 1500, otkuda: 200, consent: 40 };
+const LIMITS = { name: 100, phone: 40, nuzhno: 100, comment: 3000, otkuda: 200, consent: 40 };
 
 /** Почта вместе с MAX (5 с) должна уложиться в ожидание сайта, 25 с. */
-const MAIL_DEADLINE_MS = 10000;
+const MAIL_DEADLINE_MS = 15000;
 
 /** Не больше пяти заявок с одного адреса за десять минут. Счёт живёт в памяти экземпляра функции. */
 const RATE = { count: 5, windowMs: 10 * 60 * 1000 };
@@ -32,11 +32,12 @@ function parseLead(event) {
     const params = new URLSearchParams(raw);
     const lead = { robot: params.get('robot') === '1' };
     for (const [key, max] of Object.entries(LIMITS)) {
-        const value = params.get(key) ?? '';
+        const value = (params.get(key) ?? '').replace(/\r\n/g, '\n');
         const clean = key === 'comment' ? value.trim() : oneLine(value);
         // Обрезанный номер бесполезен, поэтому длинный отклоняем, остальное укорачиваем.
         if (key === 'phone' && clean.length > max) throw new BadRequest('слишком длинный телефон');
-        lead[key] = clean.slice(0, max);
+        lead[key] = clean.slice(0, max).replace(/[\uD800-\uDBFF]$/, ''); // не оставлять половину эмодзи
+        if (key === 'comment' && clean.length > max) lead[key] += '\n(комментарий длиннее, конец обрезан)';
     }
     if (!lead.name || lead.phone.replace(/\D/g, '').length < 10) throw new BadRequest('нет имени или полного телефона');
     if (!/^\d{2}\.\d{2}\.\d{4}$/.test(lead.consent)) throw new BadRequest('нет согласия');
@@ -92,16 +93,27 @@ function sendMax(lead, env, { timeout = 5000 } = {}) {
     });
 }
 
-async function sendMail(lead, env, { maxFailed }) {
+/**
+ * Соединение открываем сами: по истечении времени его можно оборвать, и письмо
+ * не уйдёт после того, как сайт уже показал ошибку.
+ */
+const connectMail = () => tls.connect({ host: 'smtp.yandex.ru', port: 465, servername: 'smtp.yandex.ru' });
+
+async function sendMail(lead, env, { maxFailed, connect = connectMail, deadline = MAIL_DEADLINE_MS }) {
     const nodemailer = require('nodemailer');
+    const socket = connect();
     const transport = nodemailer.createTransport({
         host: 'smtp.yandex.ru',
         port: 465,
         secure: true,
         auth: { user: env.MAIL_USER, pass: env.MAIL_PASSWORD },
-        connectionTimeout: 5000,
-        greetingTimeout: 5000,
-        socketTimeout: 7000,
+        getSocket: (options, done) => {
+            socket.once('error', done);
+            socket.once(socket.encrypted ? 'secureConnect' : 'connect', () => {
+                socket.off('error', done);
+                done(null, { connection: socket, secured: true });
+            });
+        },
     });
     const sending = transport.sendMail({
         from: { name: 'Сайт лестниц', address: env.MAIL_USER },
@@ -110,9 +122,9 @@ async function sendMail(lead, env, { maxFailed }) {
         text: `${leadText(lead)}\n\nСогласие на обработку данных: редакция ${lead.consent}, отправлено ${new Date().toISOString()}`,
     });
     try {
-        await withDeadline(sending, MAIL_DEADLINE_MS);
+        await withDeadline(sending, deadline);
     } finally {
-        transport.close();
+        socket.destroy();
     }
 }
 
@@ -140,12 +152,20 @@ function createLimiter({ count, windowMs }, now = Date.now) {
     };
 }
 
+const page = (statusCode, ok) => ({
+    statusCode,
+    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    body: `<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Заявка</title><body style="font:18px/1.5 sans-serif;margin:40px 20px"><h1>${ok ? 'Заявка принята' : 'Не получилось отправить'}</h1><p>${ok ? 'Перезвоним с 09:00 до 20:00.' : 'Позвоните нам: <a href="tel:+79892145276">+7 (989) 214-52-76</a>.'}</p><p><a href="https://lestniza-krr.ru/">Вернуться на сайт</a></p>`,
+});
+
 function createHandler({ max = sendMax, mail = sendMail, env = process.env, log = console.error, now } = {}) {
     const allow = createLimiter(RATE, now);
     return async function handler(event) {
         const headers = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
         const allowed = ORIGINS.includes(headers.origin);
-        const reply = (statusCode, data) => ({
+        // Форма без JavaScript открывает ответ как страницу.
+        const asPage = headers['sec-fetch-mode'] === 'navigate';
+        const reply = (statusCode, data) => (asPage ? page(statusCode, data.ok) : {
             statusCode,
             headers: {
                 'Content-Type': 'application/json; charset=utf-8',
@@ -165,8 +185,8 @@ function createHandler({ max = sendMax, mail = sendMail, env = process.env, log 
             if (error instanceof BadRequest) return reply(400, { ok: false, error: error.message });
             throw error;
         }
-        const ip = event.requestContext?.identity?.sourceIp ?? headers['x-forwarded-for'] ?? '';
-        if (!allow(ip)) return reply(429, { ok: false });
+        const ip = event.requestContext?.identity?.sourceIp ?? headers['x-forwarded-for']?.split(',').at(-1).trim();
+        if (ip && !allow(ip)) return reply(429, { ok: false });
 
         const attempt = async (name, send) => {
             try {
@@ -184,4 +204,4 @@ function createHandler({ max = sendMax, mail = sendMail, env = process.env, log 
     };
 }
 
-module.exports = { handler: createHandler(), createHandler, sendMax, leadText, withDeadline };
+module.exports = { handler: createHandler(), createHandler, sendMax, sendMail, leadText, withDeadline };

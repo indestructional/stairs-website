@@ -2,8 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 
-const { createHandler, leadText, withDeadline } = createRequire(import.meta.url)('../cloud/zayavka/index.js');
+const { createHandler, leadText, sendMail, withDeadline } = createRequire(import.meta.url)('../cloud/zayavka/index.js');
 const ORIGIN = 'https://lestniza-krr.ru';
 const FIELDS = { name: 'Алексей', phone: '+7 918 000-00-00', nuzhno: 'Перила', comment: 'Высота 2,9 м', otkuda: 'Главная', consent: '28.12.2026', robot: '' };
 
@@ -80,7 +81,7 @@ test('чужой сайт и другие методы не проходят', a
 test('длинные поля обрезаются, перенос строки в имени не подделывает другие поля', async () => {
     const { calls, handler } = setup();
     await handler(post({ comment: 'а'.repeat(5000), name: 'Иван\nТелефон: 123' }));
-    assert.equal(calls.max[0].comment.length, 1500);
+    assert.equal(calls.max[0].comment, `${'а'.repeat(3000)}\n(комментарий длиннее, конец обрезан)`);
     assert.equal(calls.max[0].name, 'Иван Телефон: 123');
 });
 
@@ -104,4 +105,56 @@ test('шестая заявка с одного адреса за десять �
 test('зависшая отправка прерывается по общему пределу времени', async () => {
     await assert.rejects(withDeadline(new Promise(() => {}), 20), { code: 'DEADLINE' });
     assert.equal(await withDeadline(Promise.resolve('готово'), 20), 'готово');
+});
+
+test('форма без JavaScript получает страницу, при ошибке с телефоном', async () => {
+    const headers = { Origin: ORIGIN, 'Sec-Fetch-Mode': 'navigate' };
+    const good = await setup().handler(post({}, { headers }));
+    assert.match(good.headers['Content-Type'], /html/);
+    assert.match(good.body, /Заявка принята/);
+    const bad = await setup().handler(post({ phone: '1' }, { headers }));
+    assert.equal(bad.statusCode, 400);
+    assert.match(bad.body, /214-52-76/);
+});
+
+/** Почтовый сервер на этом же компьютере. hang: замолчать после текста письма. */
+async function smtp({ hang }) {
+    const state = { mail: '', closed: false };
+    const server = net.createServer((socket) => {
+        let data = false;
+        socket.write('220 test\r\n');
+        socket.on('close', () => { state.closed = true; });
+        socket.on('error', () => {});
+        socket.on('data', (chunk) => {
+            const text = chunk.toString();
+            if (data) {
+                state.mail += text;
+                if (!state.mail.endsWith('\r\n.\r\n')) return;
+                data = false;
+                if (!hang) socket.write('250 ok\r\n');
+            } else if (/^EHLO/.test(text)) socket.write('250-test\r\n250 AUTH PLAIN\r\n');
+            else if (/^AUTH/.test(text)) socket.write('235 ok\r\n');
+            else if (/^DATA/.test(text)) { data = true; socket.write('354 go\r\n'); }
+            else if (/^QUIT/.test(text)) socket.end('221 bye\r\n');
+            else socket.write('250 ok\r\n');
+        });
+    });
+    await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+    return { state, server, connect: () => net.connect(server.address().port, '127.0.0.1') };
+}
+const mailEnv = { MAIL_USER: 'test@example.com', MAIL_PASSWORD: 'x' };
+
+test('письмо уходит через настоящий почтовый клиент', async () => {
+    const { state, server, connect } = await smtp({ hang: false });
+    await sendMail({ ...FIELDS, robot: false }, mailEnv, { maxFailed: true, connect, deadline: 3000 });
+    assert.match(state.mail, /^To: test@example.com/m);
+    server.close();
+});
+
+test('зависшая почта: ошибка по сроку, соединение оборвано', async () => {
+    const { state, server, connect } = await smtp({ hang: true });
+    await assert.rejects(sendMail({ ...FIELDS, robot: false }, mailEnv, { maxFailed: true, connect, deadline: 300 }), { code: 'DEADLINE' });
+    await new Promise((ok) => setTimeout(ok, 100));
+    assert.equal(state.closed, true);
+    server.close();
 });
