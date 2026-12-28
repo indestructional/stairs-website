@@ -89,7 +89,7 @@ export function Navbar() {
                     </nav>
 
                     <div className="flex items-center gap-4 shrink-0">
-                        <div className="flex items-center gap-3 pr-3 border-r border-primary/15">
+                        <div className="hidden lg:flex items-center gap-3 pr-3 border-r border-primary/15">
                             {MESSENGERS.map((m) => (
                                 <a
                                     key={m.id}
