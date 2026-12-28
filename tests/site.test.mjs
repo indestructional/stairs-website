@@ -149,7 +149,7 @@ test('страница согласия открывается по ссылке
     await page.close();
     const consent = await open('/soglasie/', { agree: false });
     const text = await consent.$eval('main', (el) => el.innerText);
-    for (const word of ['MAX', 'Yandex Cloud', 'Яндекс Почта', 'Отозвать']) assert.ok(text.includes(word), word);
+    for (const word of ['Оператор', 'Перечень данных', 'Цели обработки', 'Отозвать']) assert.ok(text.includes(word), word);
     const version = await consent.$eval('#zayavka input[name=consent]', (el) => el.value);
     assert.ok(text.includes(`Редакция от ${version}`), version);
     await consent.close();

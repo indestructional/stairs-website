@@ -403,7 +403,7 @@ export function Footer() {
                         ))}
                         <a href="/etap-zamer/" className="hover:text-white transition-colors">Замер и расчёт</a>
                         <a href="/etap-montazh/" className="hover:text-white transition-colors">Монтаж лестницы</a>
-                        <a href="/privacy/" className="hover:text-white transition-colors">Политика конфиденциальности</a>
+                        <a href="/privacy/" className="hover:text-white transition-colors">Политика обработки данных</a>
                         <a href="/soglasie/" className="hover:text-white transition-colors">Согласие на обработку данных</a>
                     </div>
                 </div>
