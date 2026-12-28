@@ -117,13 +117,16 @@ test('форма без JavaScript получает страницу, при о�
     assert.match(bad.body, /214-52-76/);
 });
 
-/** Почтовый сервер на этом же компьютере. hang: замолчать после текста письма. */
-async function smtp({ hang }) {
-    const state = { mail: '', closed: false };
+/** Почтовый сервер на этом же компьютере. hang: на каком шаге замолчать, 'greeting' или 'data'. */
+async function smtp(t, hang) {
+    const state = { mail: '', gotMail: false };
+    const sockets = new Set();
+    let onClose;
+    const closed = new Promise((ok) => { onClose = ok; });
     const server = net.createServer((socket) => {
+        sockets.add(socket);
         let data = false;
-        socket.write('220 test\r\n');
-        socket.on('close', () => { state.closed = true; });
+        socket.on('close', onClose);
         socket.on('error', () => {});
         socket.on('data', (chunk) => {
             const text = chunk.toString();
@@ -131,30 +134,55 @@ async function smtp({ hang }) {
                 state.mail += text;
                 if (!state.mail.endsWith('\r\n.\r\n')) return;
                 data = false;
-                if (!hang) socket.write('250 ok\r\n');
+                state.gotMail = true;
+                if (hang !== 'data') socket.write('250 ok\r\n');
             } else if (/^EHLO/.test(text)) socket.write('250-test\r\n250 AUTH PLAIN\r\n');
             else if (/^AUTH/.test(text)) socket.write('235 ok\r\n');
             else if (/^DATA/.test(text)) { data = true; socket.write('354 go\r\n'); }
             else if (/^QUIT/.test(text)) socket.end('221 bye\r\n');
             else socket.write('250 ok\r\n');
         });
+        if (hang !== 'greeting') socket.write('220 test\r\n');
+    });
+    t.after(async () => {
+        for (const socket of sockets) socket.destroy();
+        await new Promise((ok) => server.close(ok));
     });
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-    return { state, server, connect: () => net.connect(server.address().port, '127.0.0.1') };
+    return { state, closed, connect: () => net.connect(server.address().port, '127.0.0.1') };
 }
 const mailEnv = { MAIL_USER: 'test@example.com', MAIL_PASSWORD: 'x' };
 
-test('письмо уходит через настоящий почтовый клиент', async () => {
-    const { state, server, connect } = await smtp({ hang: false });
-    await sendMail({ ...FIELDS, robot: false }, mailEnv, { maxFailed: true, connect, deadline: 3000 });
+test('письмо уходит через настоящий почтовый клиент', async (t) => {
+    const { state, connect } = await smtp(t);
+    await sendMail({ ...FIELDS, robot: false }, mailEnv, { maxFailed: true, connect, deadline: 5000 });
     assert.match(state.mail, /^To: test@example.com/m);
-    server.close();
 });
 
-test('зависшая почта: ошибка по сроку, соединение оборвано', async () => {
-    const { state, server, connect } = await smtp({ hang: true });
-    await assert.rejects(sendMail({ ...FIELDS, robot: false }, mailEnv, { maxFailed: true, connect, deadline: 300 }), { code: 'DEADLINE' });
-    await new Promise((ok) => setTimeout(ok, 100));
-    assert.equal(state.closed, true);
-    server.close();
+for (const [hang, gotMail] of [['greeting', false], ['data', true]]) {
+    test(`почта зависла на шаге ${hang}: ошибка по сроку, соединение оборвано`, { timeout: 10000 }, async (t) => {
+        const { state, closed, connect } = await smtp(t, hang);
+        await assert.rejects(sendMail({ ...FIELDS, robot: false }, mailEnv, { maxFailed: true, connect, deadline: 1500 }), { code: 'DEADLINE' });
+        assert.equal(state.gotMail, gotMail);
+        await closed;
+    });
+}
+
+test('лимит: из цепочки прокси берётся последний адрес, sourceIp важнее, без адреса лимита нет', async () => {
+    const send = (handler, forwarded, sourceIp) => handler(post({}, {
+        headers: { Origin: ORIGIN, ...(forwarded && { 'X-Forwarded-For': forwarded }) },
+        ...(sourceIp && { requestContext: { identity: { sourceIp } } }),
+    })).then((res) => res.statusCode);
+
+    const chain = setup().handler;
+    for (let i = 0; i < 5; i += 1) assert.equal(await send(chain, `10.0.0.${i}, 5.5.5.5`), 200);
+    assert.equal(await send(chain, '10.0.0.9, 5.5.5.5'), 429);
+    assert.equal(await send(chain, '10.0.0.9, 6.6.6.6'), 200);
+
+    const source = setup().handler;
+    for (let i = 0; i < 5; i += 1) assert.equal(await send(source, `7.7.7.${i}`, '5.5.5.5'), 200);
+    assert.equal(await send(source, '8.8.8.8', '5.5.5.5'), 429);
+
+    const unknown = setup().handler;
+    for (let i = 0; i < 6; i += 1) assert.equal(await send(unknown), 200);
 });
