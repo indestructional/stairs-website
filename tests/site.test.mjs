@@ -156,7 +156,7 @@ for (const [hash, width] of [['faq', 390], ['works', 1440], ['zayavka', 390]]) {
 test('«Записаться на замер» в шапке и меню ведёт к форме той же страницы', async () => {
     for (const width of [390, 1440]) {
         const page = await open('/ceny/', { width, agree: false });
-        if (width < 768) await page.$eval('button[aria-label="Открыть меню"]', (b) => b.click());
+        if (width < 768) await page.$$eval('button[aria-label="Открыть меню"]', (l) => l.find((b) => b.checkVisibility()).click());
         const href = await page.evaluate(() => [...document.querySelectorAll('header a, [role=dialog] a')].find((a) => a.innerText.trim() === 'Записаться на замер').getAttribute('href'));
         assert.equal(href, '#zayavka', `${width}px`);
         await page.close();
@@ -335,6 +335,70 @@ test('заполненное скрытое поле тоже помечает �
     await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
     assert.equal(page.leads[0].robot, '1');
     assert.deepEqual(await goals(page), []);
+    await page.close();
+});
+
+for (const [from, to] of [[390, 1024], [1024, 1440]]) {
+    test(`меню закрывается при смене ширины ${from} -> ${to}, страница прокручивается`, async () => {
+        const page = await open('/', { width: from });
+        const menu = await page.evaluateHandle(() => [...document.querySelectorAll('button[aria-label="Открыть меню"]')].find((b) => b.offsetParent));
+        await menu.click();
+        await page.waitForSelector('[role=dialog][aria-label="Меню"]');
+        await page.setViewport({ width: to, height: 900 });
+        await pause(300);
+        assert.equal(await page.$('[role=dialog][aria-label="Меню"]'), null);
+        assert.equal(await page.evaluate(() => document.body.style.overflow), '');
+        await page.close();
+    });
+}
+
+test('меню и окно фото держат фокус внутри и возвращают его на кнопку', async () => {
+    const page = await open('/', { width: 390, height: 844 });
+    await page.waitForSelector('#works article');
+    for (const selector of ['button[aria-label="Открыть меню"]', '#works article button[aria-label^="Открыть во весь экран"]']) {
+        const button = await page.evaluateHandle((sel) => [...document.querySelectorAll(sel)].find((b) => b.offsetParent), selector);
+        await button.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForSelector('[role=dialog][aria-modal=true]');
+        const inside = () => page.evaluate(() => Boolean(document.activeElement.closest('[role=dialog][aria-modal=true]')));
+        assert.ok(await inside(), `${selector}: фокус при открытии`);
+        await page.keyboard.down('Shift');
+        await page.keyboard.press('Tab');
+        await page.keyboard.up('Shift');
+        assert.ok(await inside(), `${selector}: Shift+Tab`);
+        await page.keyboard.press('Tab');
+        assert.ok(await inside(), `${selector}: Tab`);
+        await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('[role=dialog][aria-modal=true]'));
+        assert.ok(await button.evaluate((el) => el === document.activeElement), `${selector}: возврат фокуса`);
+    }
+    await page.close();
+});
+
+test('на низком экране видно заголовок «Заявка принята»', async () => {
+    const page = await open('/', { width: 568, height: 320 });
+    await insert(page, 'name', 'Анна');
+    await insert(page, 'phone', '+79180000001');
+    await page.click('#zayavka button[type=submit]');
+    await page.waitForFunction(() => document.body.innerText.includes('Заявка принята'));
+    await pause(200);
+    const box = await page.$eval('#zayavka h2', (el) => ({ top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }));
+    assert.ok(box.top >= 64 && box.bottom <= 340, JSON.stringify(box));
+    await page.close();
+});
+
+test('раздел из адреса остаётся на экране, если браузер промахнулся, и не держит человека', async () => {
+    const page = await open('/#prices', { agree: false });
+    await page.waitForSelector('#works article');
+    const top = () => page.$eval('#prices', (el) => Math.round(el.getBoundingClientRect().top));
+    // Так ведёт себя браузер: докручивает к разделу сам, по разметке до загрузки галереи.
+    await page.evaluate(() => window.scrollBy({ top: 660, behavior: 'instant' }));
+    await pause(300);
+    assert.ok(Math.abs(await top()) < 150, `промах не исправлен: ${await top()}`);
+    await page.mouse.move(700, 450);
+    await page.mouse.wheel({ deltaY: 700 });
+    await pause(600);
+    assert.ok(await top() < -300, `страница вернула человека назад: ${await top()}`);
     await page.close();
 });
 });

@@ -15,7 +15,7 @@ import SwatchStudio from './components/SwatchStudio.jsx';
 import WorksMatcher from './components/WorksMatcher.jsx';
 import MeasureFolder from './components/MeasureFolder.jsx';
 import LeadForm from './LeadForm.jsx';
-import { useHashScroll } from './hooks.js';
+import { useDialog, useHashScroll } from './hooks.js';
 import { MessengerIcon, MessengerLinks } from './components/Messengers.jsx';
 import { MESSENGERS, MESSENGER_NAMES, MAIN_MESSENGER } from './content/messengers.js';
 
@@ -89,7 +89,7 @@ export function Navbar() {
                     </nav>
 
                     <div className="flex items-center gap-4 shrink-0">
-                        <div className="hidden lg:flex items-center gap-3 pr-3 border-r border-primary/15">
+                        <div className="hidden lg:flex items-center gap-6 pr-3 border-r border-primary/15">
                             {MESSENGERS.map((m) => (
                                 <a
                                     key={m.id}
@@ -140,18 +140,17 @@ export function Navbar() {
 // ВЫДВИЖНОЕ МЕНЮ (телефон, планшет, небольшой ноутбук)
 // ==========================================
 function MenuDrawer({ onClose }) {
+    const box = useDialog(onClose);
+
+    // Экран повернули или растянули окно: шапка сменилась, и меню без неё спряталось бы, не отпустив прокрутку.
     useEffect(() => {
-        const onKey = (e) => { if (e.key === 'Escape') onClose(); };
-        document.body.style.overflow = 'hidden';
-        window.addEventListener('keydown', onKey);
-        return () => {
-            document.body.style.overflow = '';
-            window.removeEventListener('keydown', onKey);
-        };
+        const edges = ['(min-width: 768px)', '(min-width: 1280px)'].map((q) => window.matchMedia(q));
+        edges.forEach((edge) => edge.addEventListener('change', onClose));
+        return () => edges.forEach((edge) => edge.removeEventListener('change', onClose));
     }, [onClose]);
 
     return (
-        <div className="fixed inset-0 z-[115] bg-background text-primary overflow-y-auto" role="dialog" aria-modal="true" aria-label="Меню">
+        <div ref={box} className="fixed inset-0 z-[115] bg-background text-primary overflow-y-auto" role="dialog" aria-modal="true" aria-label="Меню">
             <div className="h-16 flex items-center justify-between px-4 border-b border-primary/15">
                 <span className="font-heading font-semibold text-xl">Меню</span>
                 <button

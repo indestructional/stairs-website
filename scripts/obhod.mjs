@@ -144,7 +144,7 @@ async function anchors(browser, from, size) {
         const p = await open(browser, from, size);
         const where = `${from} ${size[0]}`;
         const inMenu = size[0] < 768 && href.startsWith('/#');
-        if (inMenu) { await p.$eval('button[aria-label="Открыть меню"]', (b) => b.click()); await pause(150); }
+        if (inMenu) { await p.$$eval('button[aria-label="Открыть меню"]', (l) => l.find((b) => b.checkVisibility()).click()); await pause(150); }
         const moved = href.startsWith('/#') && from !== '/' ? p.waitForNavigation({ waitUntil: 'load' }).catch(() => {}) : null;
         await p.evaluate((h) => { const all = [...document.querySelectorAll(`a[href="${h}"]`)]; (all.find((a) => a.closest('[role=dialog]')) ?? all[0]).click(); }, href);
         await moved;

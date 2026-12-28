@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight, Bookmark, Check, Maximize2 } from 'lucide-react';
-import { useSwipe } from '../hooks.js';
+import { useDialog, useSwipe } from '../hooks.js';
 import dimensions from 'virtual:gallery-dimensions';
 import MoreWorksButton from './MoreWorksButton.jsx';
 import {
@@ -55,26 +55,23 @@ const imgSrc = (p) => `${import.meta.env.BASE_URL}${p.replace(/^\//, '')}`;
 function WorkLightbox({ work, initialIdx = 0, onClose, isSaved, onToggleSave }) {
     const [idx, setIdx] = useState(initialIdx);
     const images = work.images || [];
-    const swipe = useSwipe((delta) => setIdx((p) => (p + delta + images.length) % images.length));
+    const swipe = useSwipe((delta) => setIdx((p) => (p + delta + images.length) % images.length), images.length > 1);
+    const box = useDialog(onClose);
     const photo = images[idx] || images[0];
 
     useEffect(() => {
         const onKey = (e) => {
-            if (e.key === 'Escape') onClose();
             if (e.key === 'ArrowRight' && images.length > 1) setIdx((p) => (p + 1) % images.length);
             if (e.key === 'ArrowLeft' && images.length > 1) setIdx((p) => (p - 1 + images.length) % images.length);
         };
         window.addEventListener('keydown', onKey);
-        document.body.style.overflow = 'hidden';
-        return () => {
-            window.removeEventListener('keydown', onKey);
-            document.body.style.overflow = '';
-        };
-    }, [images.length, onClose]);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [images.length]);
 
     // В body: внутри секции с transform у fixed отсчёт идёт от секции, и окно уезжает.
     return createPortal(
         <div
+            ref={box}
             className="fixed inset-0 z-[120] bg-[#110D0A]/95 backdrop-blur-md flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"
@@ -181,7 +178,7 @@ function WorkCard({ work, isSaved, onOpen, onToggleSave }) {
         setPhotoIdx((prev) => (prev + delta + images.length) % images.length);
     };
 
-    const swipe = useSwipe((delta) => setPhotoIdx((prev) => (prev + delta + images.length) % images.length));
+    const swipe = useSwipe((delta) => setPhotoIdx((prev) => (prev + delta + images.length) % images.length), hasMany);
 
     return (
         <article className="card-lift bg-surface border border-primary/15 hover:border-accent/40 rounded-3xl flex flex-col overflow-hidden">

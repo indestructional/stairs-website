@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dimensions from 'virtual:gallery-dimensions';
 import MoreWorksButton from './components/MoreWorksButton.jsx';
-import { useSwipe } from './hooks.js';
+import { useDialog, useSwipe } from './hooks.js';
 
 /**
  * Сетка работ с каруселью в карточке и полноэкранным просмотром.
@@ -60,7 +60,7 @@ function WorkCarousel({ pub, onOpen, fallback }) {
     const [idx, setIdx] = useState(0);
     const photo = pub.images[idx];
     const move = (delta) => setIdx((prev) => (prev + delta + pub.images.length) % pub.images.length);
-    const swipe = useSwipe(move);
+    const swipe = useSwipe(move, pub.images.length > 1);
 
     return (
         <div
@@ -121,25 +121,21 @@ function Lightbox({ pub, onClose, fallback }) {
     const [idx, setIdx] = useState(0);
     const photo = pub.images[idx];
     const move = (delta) => setIdx((prev) => (prev + delta + pub.images.length) % pub.images.length);
-
-    const swipe = useSwipe(move);
+    const swipe = useSwipe(move, pub.images.length > 1);
+    const box = useDialog(onClose);
 
     useEffect(() => {
         const onKey = (event) => {
-            if (event.key === 'Escape') onClose();
             if (event.key === 'ArrowRight') move(1);
             if (event.key === 'ArrowLeft') move(-1);
         };
         window.addEventListener('keydown', onKey);
-        document.body.style.overflow = 'hidden';
-        return () => {
-            window.removeEventListener('keydown', onKey);
-            document.body.style.overflow = '';
-        };
+        return () => window.removeEventListener('keydown', onKey);
     });
 
     return createPortal(
         <div
+            ref={box}
             className="fixed inset-0 z-[1000] bg-black/95 flex items-center justify-center p-4"
             role="dialog"
             aria-modal="true"

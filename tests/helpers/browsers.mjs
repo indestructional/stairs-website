@@ -27,7 +27,12 @@ export async function browserPool(size) {
             });
             const page = await browser.newPage();
             const close = page.close.bind(page);
-            page.close = async () => { await close(); release(browser); };
+            let closed = false;
+            page.close = async () => {
+                if (closed) return;
+                closed = true;
+                try { await close(); } finally { release(browser); }
+            };
             return page;
         },
         close: () => Promise.all(all.map((b) => b.close())),
