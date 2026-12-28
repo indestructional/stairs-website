@@ -395,6 +395,10 @@ test('раздел из адреса остаётся на экране, есл�
     await page.evaluate(() => window.scrollBy({ top: 660, behavior: 'instant' }));
     await pause(300);
     assert.ok(Math.abs(await top()) < 150, `промах не исправлен: ${await top()}`);
+    await page.mouse.move(700, 450);
+    await page.mouse.wheel({ deltaY: 700 });
+    await pause(600);
+    assert.ok(await top() < -300, `страница вернула человека после колеса: ${await top()}`);
     await page.close();
 
     // Полосу прокрутки человек тянет плавно, и нажатия на неё страница может не увидеть.
